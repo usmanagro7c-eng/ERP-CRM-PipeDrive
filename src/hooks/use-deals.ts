@@ -51,7 +51,7 @@ export function lostReasonsOptions() {
 
 export interface DealListVariables {
   search: string;
-  filters: Array<[string, string, string]>;
+  filters: api.FrappeFilterTuple[];
   limit: number;
   start: number;
   orderBy?: string | undefined;
@@ -72,11 +72,11 @@ export function dealListOptions(variables: DealListVariables) {
   });
 }
 
-export function dealCountOptions(search: string, filters: Array<[string, string, string]> = []) {
+export function dealCountOptions(search: string, filters: api.FrappeFilterTuple[] = []) {
   return queryOptions({
     queryKey: [DEAL_QUERY_ROOT, "count", search, filters],
     queryFn: () => {
-      const searchFilter: [string, string, string] = [DEAL_SEARCH_FIELD, "like", `%${search}%`];
+      const searchFilter: api.FrappeFilterTuple = [DEAL_SEARCH_FIELD, "like", `%${search}%`];
       return api.countDeals("", search ? [...filters, searchFilter] : filters);
     },
   });

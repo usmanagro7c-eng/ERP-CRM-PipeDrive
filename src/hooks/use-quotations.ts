@@ -8,7 +8,7 @@ export const QUOTATION_QUERY_ROOT = "quotations";
 
 export interface QuotationListVariables {
   search: string;
-  filters: Array<[string, string, string]>;
+  filters: api.FrappeFilterTuple[];
   limit: number;
   start: number;
   orderBy?: string | undefined;
@@ -24,7 +24,7 @@ export function quotationListOptions(variables: QuotationListVariables) {
 
 export function quotationCountOptions(
   search: string,
-  filters: Array<[string, string, string]> = [],
+  filters: api.FrappeFilterTuple[] = [],
 ) {
   return queryOptions({
     queryKey: [QUOTATION_QUERY_ROOT, "count", search, filters],

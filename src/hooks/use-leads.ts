@@ -36,7 +36,7 @@ export function leadLostReasonsOptions() {
 
 export interface LeadListVariables {
   search: string;
-  filters: Array<[string, string, string]>;
+  filters: api.FrappeFilterTuple[];
   limit: number;
   start: number;
   orderBy?: string | undefined;
@@ -56,11 +56,11 @@ export function leadListOptions(variables: LeadListVariables) {
   });
 }
 
-export function leadCountOptions(search: string, filters: Array<[string, string, string]> = []) {
+export function leadCountOptions(search: string, filters: api.FrappeFilterTuple[] = []) {
   return queryOptions({
     queryKey: [LEAD_QUERY_ROOT, "count", search, filters],
     queryFn: () => {
-      const searchFilter: [string, string, string] = [LEAD_SEARCH_FIELD, "like", `%${search}%`];
+      const searchFilter: api.FrappeFilterTuple = [LEAD_SEARCH_FIELD, "like", `%${search}%`];
       return api.countLeads("", search ? [...filters, searchFilter] : filters);
     },
   });

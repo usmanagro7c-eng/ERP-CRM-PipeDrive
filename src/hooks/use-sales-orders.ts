@@ -9,7 +9,7 @@ export const SALES_ORDER_QUERY_ROOT = "sales-orders";
 
 export interface SalesOrderListVariables {
   search: string;
-  filters: Array<[string, string, string]>;
+  filters: api.FrappeFilterTuple[];
   limit: number;
   start: number;
   orderBy?: string | undefined;
@@ -25,7 +25,7 @@ export function salesOrderListOptions(variables: SalesOrderListVariables) {
 
 export function salesOrderCountOptions(
   search: string,
-  filters: Array<[string, string, string]> = [],
+  filters: api.FrappeFilterTuple[] = [],
 ) {
   return queryOptions({
     queryKey: [SALES_ORDER_QUERY_ROOT, "count", search, filters],

@@ -127,10 +127,12 @@ function unwrapResourceData<T>(payload: unknown): T {
   return payload as T;
 }
 
+export type FrappeFilterTuple = [string, string, string | number | string[]];
+
 export interface ListParams {
   search?: string | undefined;
   searchField?: string | undefined;
-  filters?: Array<[string, string, string]> | undefined;
+  filters?: FrappeFilterTuple[] | undefined;
   limit: number;
   start: number;
   orderBy?: string | undefined;
@@ -303,7 +305,7 @@ export async function listDeals(params: ListParams): Promise<Record<string, unkn
 
 export async function countDeals(
   search = "",
-  filters: Array<[string, string, string]> = [],
+  filters: FrappeFilterTuple[] = [],
 ): Promise<number> {
   const query = new URLSearchParams({ doctype: DEAL_DOCTYPE });
   const all = [...filters];
@@ -470,7 +472,7 @@ export async function listLeads(params: ListParams): Promise<Record<string, unkn
 
 export async function countLeads(
   search = "",
-  filters: Array<[string, string, string]> = [],
+  filters: FrappeFilterTuple[] = [],
 ): Promise<number> {
   const query = new URLSearchParams({ doctype: LEAD_DOCTYPE });
   const all = [...filters];
@@ -1073,7 +1075,7 @@ export async function listItems(search?: string, limit = 500): Promise<Item[]> {
 
 function buildMultiFieldSearchParams(
   search: string | undefined,
-  filters: Array<[string, string, string]> | undefined,
+  filters: FrappeFilterTuple[] | undefined,
   searchFields: string[],
 ): { filters?: string; or_filters?: string } {
   const result: { filters?: string; or_filters?: string } = {};
@@ -1104,7 +1106,7 @@ export async function listQuotations(params: ListParams): Promise<Quotation[]> {
 
 export async function countQuotations(
   search = "",
-  filters: Array<[string, string, string]> = [],
+  filters: FrappeFilterTuple[] = [],
 ): Promise<number> {
   const query = new URLSearchParams({ doctype: QUOTATION_DOCTYPE });
   const searchParams = buildMultiFieldSearchParams(search, filters, [
@@ -1328,7 +1330,7 @@ export async function listSalesOrders(params: ListParams): Promise<SalesOrder[]>
 
 export async function countSalesOrders(
   search = "",
-  filters: Array<[string, string, string]> = [],
+  filters: FrappeFilterTuple[] = [],
 ): Promise<number> {
   const query = new URLSearchParams({ doctype: SALES_ORDER_DOCTYPE });
   const searchParams = buildMultiFieldSearchParams(search, filters, [
@@ -2196,6 +2198,17 @@ export async function getRecordActivities(
     // handled
   }
   return [];
+}
+
+export async function getActivityCounts(
+  doctype: "CRM Deal" | "CRM Lead",
+): Promise<Record<string, number>> {
+  const payload = await proxyRequest(
+    "api/method/custom_crm_sync.api.stats.get_activity_counts",
+    { method: "POST", body: { doctype } },
+  );
+  const res = message(payload) as { counts?: Record<string, number> } | undefined;
+  return res?.counts && typeof res.counts === "object" ? res.counts : {};
 }
 
 import {

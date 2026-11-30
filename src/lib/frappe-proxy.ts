@@ -289,7 +289,8 @@ export function classifyRequest(
       path === "api/method/custom_crm_sync.api.notify.save_user_notification_settings" ||
       path === "api/method/custom_crm_sync.api.notify.preview_recipients" ||
       path === "api/method/custom_crm_sync.api.notify.send_test_notification" ||
-      path === "api/method/custom_crm_sync.api.notify.send_user_test_notification"
+      path === "api/method/custom_crm_sync.api.notify.send_user_test_notification" ||
+      path === "api/method/custom_crm_sync.api.stats.get_activity_counts"
     ) {
       return { kind: "org-write" };
     }
@@ -616,6 +617,7 @@ export const VALIDATED_METHODS = new Set([
   "api/method/custom_crm_sync.api.notify.preview_recipients",
   "api/method/custom_crm_sync.api.notify.send_test_notification",
   "api/method/custom_crm_sync.api.notify.send_user_test_notification",
+  "api/method/custom_crm_sync.api.stats.get_activity_counts",
 ]);
 
 /**
@@ -939,6 +941,17 @@ export function validateMethodBody(path: string, body: unknown): MethodBodyResul
       }
 
       return { ok: true, body: { payload: sanitized } };
+    }
+
+    case "api/method/custom_crm_sync.api.stats.get_activity_counts": {
+      const doctype = body["doctype"];
+      if (doctype !== DEAL_DOCTYPE && doctype !== LEAD_DOCTYPE) {
+        return {
+          ok: false,
+          reason: "get_activity_counts is only allowed for CRM Deal or CRM Lead",
+        };
+      }
+      return { ok: true, body: { doctype } };
     }
 
     default:

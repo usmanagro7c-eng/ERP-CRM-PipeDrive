@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 
 import { Page, PageHeader } from "@/components/page-header";
+import { AdvancedFiltersPopover } from "@/components/ui/advanced-filters-popover";
+import { FilterChipsBar } from "@/components/ui/filter-chips-bar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -43,6 +45,14 @@ import {
   type Quotation,
 } from "@/hooks/use-quotations";
 import * as api from "@/lib/api";
+import {
+  buildRecordFilterChips,
+  buildRecordFrappeFilters,
+  clearRecordFilterState,
+  parseRecordFilterSearch,
+  type RecordFilterState,
+  serializeRecordFilterSearch,
+} from "@/lib/record-filters";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 20;
@@ -51,7 +61,7 @@ const VIEW_STORAGE_KEY = "agrocrm.quotations.view";
 
 export type ViewMode = "table" | "kanban" | "grid";
 
-interface QuotationSearch {
+interface QuotationSearch extends RecordFilterState {
   q?: string | undefined;
   page?: number | undefined;
   view?: ViewMode | undefined;
@@ -81,7 +91,7 @@ function saveView(view: ViewMode) {
 export const Route = createFileRoute("/_app/quotations")({
   head: () => ({ meta: [{ title: "Quotations · AgroCRM" }] }),
   validateSearch: (search: Record<string, unknown>): QuotationSearch => {
-    const s: QuotationSearch = {};
+    const s: QuotationSearch = { ...parseRecordFilterSearch(search) };
     if (typeof search["q"] === "string" && search["q"].trim()) {
       s.q = search["q"].trim();
     }
@@ -127,10 +137,78 @@ function QuotationsPage() {
 
   const activeView: ViewMode = search.view ?? localView;
 
-  const filters: Array<[string, string, string]> = [];
-  if (search.status && search.status !== "all") {
-    filters.push(["status", "=", search.status]);
+  const filterState: RecordFilterState = useMemo(
+    () => ({
+      yearMode: search.yearMode,
+      fromYear: search.fromYear,
+      toYear: search.toYear,
+      minPrice: search.minPrice,
+      maxPrice: search.maxPrice,
+      agingPreset: search.agingPreset,
+      minAge: search.minAge,
+      maxAge: search.maxAge,
+    }),
+    [
+      search.yearMode,
+      search.fromYear,
+      search.toYear,
+      search.minPrice,
+      search.maxPrice,
+      search.agingPreset,
+      search.minAge,
+      search.maxAge,
+    ],
+  );
+
+  function handleAdvancedFilterChange(next: RecordFilterState) {
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        ...serializeRecordFilterSearch(next),
+        page: undefined,
+      }),
+    });
   }
+
+  const filters: api.FrappeFilterTuple[] = useMemo(() => {
+    const built = buildRecordFrappeFilters(filterState, { priceField: "grand_total" });
+    const list: api.FrappeFilterTuple[] = [...built.filters];
+    if (search.status && search.status !== "all") {
+      list.push(["status", "=", search.status]);
+    }
+    return list;
+  }, [filterState, search.status]);
+
+  const activeChips = useMemo(() => {
+    const list: Array<{ id: string; label: string; value: string; onRemove: () => void }> = [];
+    if (q) {
+      list.push({
+        id: "search",
+        label: "Search",
+        value: q,
+        onRemove: () => {
+          setTerm("");
+          void navigate({ search: (prev) => ({ ...prev, q: undefined, page: undefined }) });
+        },
+      });
+    }
+    if (search.status && search.status !== "all") {
+      list.push({
+        id: "status",
+        label: "Status",
+        value: search.status,
+        onRemove: () =>
+          void navigate({ search: (prev) => ({ ...prev, status: undefined, page: undefined }) }),
+      });
+    }
+    list.push(
+      ...buildRecordFilterChips(filterState, {
+        onUpdate: handleAdvancedFilterChange,
+        capabilities: { salesRep: false, activities: false },
+      }),
+    );
+    return list;
+  }, [q, search.status, filterState, navigate]);
 
   const listVariables = {
     search: q,
@@ -152,21 +230,24 @@ function QuotationsPage() {
   function handleViewChange(mode: ViewMode) {
     setLocalView(mode);
     saveView(mode);
-    const nextSearch: QuotationSearch = {};
-    if (q) nextSearch.q = q;
-    if (page > 1 && mode === "table") nextSearch.page = page;
-    nextSearch.view = mode;
-    void navigate({ search: nextSearch });
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        view: mode,
+        page: mode === "table" ? prev.page : undefined,
+      }),
+    });
   }
 
   function handleSearchSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const nextSearch: QuotationSearch = {};
-    if (term.trim()) nextSearch.q = term.trim();
-    nextSearch.page = 1;
-    if (activeView !== "table") nextSearch.view = activeView;
-    if (search.status) nextSearch.status = search.status;
-    void navigate({ search: nextSearch });
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        q: term.trim() || undefined,
+        page: undefined,
+      }),
+    });
   }
 
   function handleStatusChange(statusVal: string) {
@@ -329,6 +410,12 @@ function QuotationsPage() {
               </SelectContent>
             </Select>
 
+            <AdvancedFiltersPopover
+              value={filterState}
+              onChange={handleAdvancedFilterChange}
+              capabilities={{ salesRep: false, activities: false }}
+            />
+
             <Button
               variant="ghost"
               size="icon"
@@ -343,6 +430,24 @@ function QuotationsPage() {
           </div>
         }
       />
+
+      {activeChips.length > 0 && (
+        <FilterChipsBar
+          chips={activeChips}
+          onClearAll={() => {
+            setTerm("");
+            void navigate({
+              search: (prev) => ({
+                ...prev,
+                ...serializeRecordFilterSearch(clearRecordFilterState()),
+                q: undefined,
+                status: undefined,
+                page: undefined,
+              }),
+            });
+          }}
+        />
+      )}
 
       {/* Main Content Area */}
       <div

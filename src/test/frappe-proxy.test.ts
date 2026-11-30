@@ -1098,4 +1098,34 @@ describe("main doctypes", () => {
       classifyRequest("PUT", "api/resource/CRM Notification Settings/CRM Notification Settings", none)?.kind,
     ).toBe("org-write");
   });
+
+  it("allows get_activity_counts only for CRM Deal and CRM Lead", () => {
+    expect(
+      classifyRequest("POST", "api/method/custom_crm_sync.api.stats.get_activity_counts", none)?.kind,
+    ).toBe("org-write");
+
+    expect(
+      validateMethodBody("api/method/custom_crm_sync.api.stats.get_activity_counts", {
+        doctype: "CRM Deal",
+        extra: "ignored",
+      }),
+    ).toEqual({ ok: true, body: { doctype: "CRM Deal" } });
+
+    expect(
+      validateMethodBody("api/method/custom_crm_sync.api.stats.get_activity_counts", {
+        doctype: "CRM Lead",
+      }),
+    ).toEqual({ ok: true, body: { doctype: "CRM Lead" } });
+
+    expect(
+      validateMethodBody("api/method/custom_crm_sync.api.stats.get_activity_counts", {
+        doctype: "User",
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateMethodBody("api/method/custom_crm_sync.api.stats.get_activity_counts", {
+        doctype: "Sales Order",
+      }).ok,
+    ).toBe(false);
+  });
 });

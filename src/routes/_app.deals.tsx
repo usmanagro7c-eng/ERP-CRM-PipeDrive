@@ -27,6 +27,7 @@ import { DealTable, type SortState } from "@/components/deals/deal-table";
 import { DealKanban } from "@/components/deals/deal-kanban";
 import { DealGrid } from "@/components/deals/deal-grid";
 import { ColumnChooser } from "@/components/organizations/column-chooser";
+import { AdvancedFiltersPopover } from "@/components/ui/advanced-filters-popover";
 import { FilterChipsBar } from "@/components/ui/filter-chips-bar";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useActivityCounts } from "@/hooks/use-activity-counts";
+import { crmUsersQueryOptions } from "@/hooks/use-dashboard";
 import {
   dealCountOptions,
   dealListOptions,
@@ -55,6 +58,15 @@ import {
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { defaultListColumns, isDisplayField } from "@/lib/frappe-meta";
 import type { QuotationItem } from "@/lib/api";
+import {
+  buildRecordFilterChips,
+  buildRecordFrappeFilters,
+  clearRecordFilterState,
+  hasActivityFilter,
+  parseRecordFilterSearch,
+  type RecordFilterState,
+  serializeRecordFilterSearch,
+} from "@/lib/record-filters";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 20;
@@ -65,7 +77,7 @@ const GROUP_BY_STORAGE_KEY = "agrocrm.deals.groupBy";
 
 export type ViewMode = "kanban" | "table" | "grid";
 
-interface DealSearch {
+interface DealSearch extends RecordFilterState {
   q?: string | undefined;
   page?: number | undefined;
   sort?: string | undefined;
@@ -77,7 +89,7 @@ interface DealSearch {
 export const Route = createFileRoute("/_app/deals")({
   head: () => ({ meta: [{ title: "Deals · AgroCRM" }] }),
   validateSearch: (raw: Record<string, unknown>): DealSearch => {
-    const search: DealSearch = {};
+    const search: DealSearch = { ...parseRecordFilterSearch(raw) };
     if (typeof raw["q"] === "string" && raw["q"].trim()) search.q = raw["q"].trim();
     const page = Number(raw["page"]);
     if (Number.isInteger(page) && page > 1) search.page = page;
@@ -343,14 +355,71 @@ function DealsPage() {
 
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   const [statusFilter, setStatusFilter] = useState<string>("");
+  const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
 
-  const filters: Array<[string, string, string]> = useMemo(() => {
-    const list: Array<[string, string, string]> = [];
+  const filterState: RecordFilterState = useMemo(
+    () => ({
+      yearMode: search.yearMode,
+      fromYear: search.fromYear,
+      toYear: search.toYear,
+      minPrice: search.minPrice,
+      maxPrice: search.maxPrice,
+      rep: search.rep,
+      agingPreset: search.agingPreset,
+      minAge: search.minAge,
+      maxAge: search.maxAge,
+      activityPreset: search.activityPreset,
+      minActivities: search.minActivities,
+      maxActivities: search.maxActivities,
+    }),
+    [
+      search.yearMode,
+      search.fromYear,
+      search.toYear,
+      search.minPrice,
+      search.maxPrice,
+      search.rep,
+      search.agingPreset,
+      search.minAge,
+      search.maxAge,
+      search.activityPreset,
+      search.minActivities,
+      search.maxActivities,
+    ],
+  );
+
+  const activityFilterActive = hasActivityFilter(filterState);
+  const activityCountsQuery = useActivityCounts(
+    "CRM Deal",
+    filterPopoverOpen || activityFilterActive,
+  );
+  const usersQuery = useQuery({
+    ...crmUsersQueryOptions(),
+    enabled: filterPopoverOpen || Boolean(filterState.rep),
+  });
+
+  function handleAdvancedFilterChange(next: RecordFilterState) {
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        ...serializeRecordFilterSearch(next),
+        page: undefined,
+      }),
+    });
+  }
+
+  const { filters, emptyMatch } = useMemo(() => {
+    const built = buildRecordFrappeFilters(
+      filterState,
+      { priceField: "deal_value", ownerField: "deal_owner", supportsActivities: true },
+      activityCountsQuery.data,
+    );
+    const list: api.FrappeFilterTuple[] = [...built.filters];
     if (statusFilter) {
       list.push(["status", "=", statusFilter]);
     }
-    return list;
-  }, [statusFilter]);
+    return { filters: list, emptyMatch: built.emptyMatch };
+  }, [filterState, activityCountsQuery.data, statusFilter]);
 
   const activeChips = useMemo(() => {
     const list: Array<{ id: string; label: string; value: string; onRemove: () => void }> = [];
@@ -373,11 +442,19 @@ function DealsPage() {
         onRemove: () => setStatusFilter(""),
       });
     }
+    list.push(
+      ...buildRecordFilterChips(filterState, {
+        onUpdate: handleAdvancedFilterChange,
+        users: usersQuery.data,
+        capabilities: { salesRep: true, activities: true },
+      }),
+    );
     return list;
-  }, [searchText, statusFilter, navigate]);
+  }, [searchText, statusFilter, filterState, usersQuery.data, navigate]);
 
   const page = search.page ?? 1;
   const q = search.q ?? "";
+  const waitingForActivityCounts = activityFilterActive && activityCountsQuery.isPending;
 
   // Kanban and Grid views load more items to populate columns properly
   const fetchLimit = activeView === "table" ? pageSize : KANBAN_PAGE_SIZE;
@@ -391,18 +468,25 @@ function DealsPage() {
       start: fetchStart,
       orderBy: sort ? `${sort.field} ${sort.direction}` : undefined,
     }),
-    enabled: Boolean(meta),
+    enabled: Boolean(meta) && !emptyMatch && !waitingForActivityCounts,
   });
 
-  const countQuery = useQuery({ ...dealCountOptions(q, filters), enabled: Boolean(meta) });
+  const countQuery = useQuery({
+    ...dealCountOptions(q, filters),
+    enabled: Boolean(meta) && !emptyMatch && !waitingForActivityCounts,
+  });
 
-  const total = countQuery.data ?? 0;
+  const visibleRows = emptyMatch ? [] : (listQuery.data ?? []);
+  const total = emptyMatch ? 0 : (countQuery.data ?? 0);
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const firstRow = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const lastRow = Math.min(page * pageSize, total);
 
   const error = metaQuery.error ?? listQuery.error;
-  const loading = metaQuery.isPending || (listQuery.isPending && Boolean(meta));
+  const loading =
+    metaQuery.isPending ||
+    waitingForActivityCounts ||
+    (!emptyMatch && listQuery.isPending && Boolean(meta));
 
   function submitSearch(event: React.FormEvent) {
     event.preventDefault();
@@ -551,6 +635,15 @@ function DealsPage() {
               </SelectContent>
             </Select>
 
+            <AdvancedFiltersPopover
+              value={filterState}
+              onChange={handleAdvancedFilterChange}
+              capabilities={{ salesRep: true, activities: true }}
+              users={usersQuery.data ?? []}
+              activityCountsLoading={activityCountsQuery.isPending}
+              onOpenChange={setFilterPopoverOpen}
+            />
+
             <Button
               variant="ghost"
               size="icon"
@@ -558,6 +651,7 @@ function DealsPage() {
                 void metaQuery.refetch();
                 void listQuery.refetch();
                 void countQuery.refetch();
+                if (activityFilterActive) void activityCountsQuery.refetch();
               }}
               className="h-9 w-9 sm:h-8 sm:w-8 shrink-0 text-muted-foreground"
               title="Refresh"
@@ -587,7 +681,14 @@ function DealsPage() {
           onClearAll={() => {
             setSearchText("");
             setStatusFilter("");
-            void navigate({ search: (prev) => ({ ...prev, q: undefined, page: undefined }) });
+            void navigate({
+              search: (prev) => ({
+                ...prev,
+                ...serializeRecordFilterSearch(clearRecordFilterState()),
+                q: undefined,
+                page: undefined,
+              }),
+            });
           }}
         />
       )}
@@ -627,7 +728,7 @@ function DealsPage() {
           activeView === "kanban" ? (
             <DealKanban
               meta={meta}
-              rows={listQuery.data ?? []}
+              rows={visibleRows}
               stages={stages}
               loading={loading}
               groupBy={activeGroupBy}
@@ -643,7 +744,7 @@ function DealsPage() {
           ) : activeView === "grid" ? (
             <DealGrid
               meta={meta}
-              rows={listQuery.data ?? []}
+              rows={visibleRows}
               stages={stages}
               loading={loading}
               onRowClick={(name) => {
@@ -663,7 +764,7 @@ function DealsPage() {
               <div className="rounded-xl border bg-card shadow-sm">
                 <DealTable
                   meta={meta}
-                  rows={listQuery.data ?? []}
+                  rows={visibleRows}
                   columns={columns}
                   stages={stages}
                   sort={sort}

@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 
 import { Page, PageHeader } from "@/components/page-header";
+import { AdvancedFiltersPopover } from "@/components/ui/advanced-filters-popover";
+import { FilterChipsBar } from "@/components/ui/filter-chips-bar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -38,6 +40,15 @@ import {
   salesOrderListOptions,
   type SalesOrder,
 } from "@/hooks/use-sales-orders";
+import * as api from "@/lib/api";
+import {
+  buildRecordFilterChips,
+  buildRecordFrappeFilters,
+  clearRecordFilterState,
+  parseRecordFilterSearch,
+  type RecordFilterState,
+  serializeRecordFilterSearch,
+} from "@/lib/record-filters";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 20;
@@ -46,7 +57,7 @@ const VIEW_STORAGE_KEY = "agrocrm.sales-orders.view";
 
 export type ViewMode = "table" | "kanban" | "grid";
 
-interface SalesOrderSearch {
+interface SalesOrderSearch extends RecordFilterState {
   q?: string | undefined;
   page?: number | undefined;
   view?: ViewMode | undefined;
@@ -84,7 +95,7 @@ function saveView(view: ViewMode) {
 export const Route = createFileRoute("/_app/sales-orders")({
   head: () => ({ meta: [{ title: "Sales Orders · AgroCRM" }] }),
   validateSearch: (search: Record<string, unknown>): SalesOrderSearch => {
-    const s: SalesOrderSearch = {};
+    const s: SalesOrderSearch = { ...parseRecordFilterSearch(search) };
     if (typeof search["q"] === "string" && search["q"].trim()) {
       s.q = search["q"].trim();
     }
@@ -133,13 +144,77 @@ function SalesOrdersPage() {
 
   const activeView: ViewMode = search.view ?? localView;
 
-  const filters: Array<[string, string, string]> = useMemo(() => {
-    const list: Array<[string, string, string]> = [];
+  const filterState: RecordFilterState = useMemo(
+    () => ({
+      yearMode: search.yearMode,
+      fromYear: search.fromYear,
+      toYear: search.toYear,
+      minPrice: search.minPrice,
+      maxPrice: search.maxPrice,
+      agingPreset: search.agingPreset,
+      minAge: search.minAge,
+      maxAge: search.maxAge,
+    }),
+    [
+      search.yearMode,
+      search.fromYear,
+      search.toYear,
+      search.minPrice,
+      search.maxPrice,
+      search.agingPreset,
+      search.minAge,
+      search.maxAge,
+    ],
+  );
+
+  function handleAdvancedFilterChange(next: RecordFilterState) {
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        ...serializeRecordFilterSearch(next),
+        page: undefined,
+      }),
+    });
+  }
+
+  const filters: api.FrappeFilterTuple[] = useMemo(() => {
+    const built = buildRecordFrappeFilters(filterState, { priceField: "grand_total" });
+    const list: api.FrappeFilterTuple[] = [...built.filters];
     if (statusFilter) {
       list.push(["status", "=", statusFilter]);
     }
     return list;
-  }, [statusFilter]);
+  }, [filterState, statusFilter]);
+
+  const activeChips = useMemo(() => {
+    const list: Array<{ id: string; label: string; value: string; onRemove: () => void }> = [];
+    if (q) {
+      list.push({
+        id: "search",
+        label: "Search",
+        value: q,
+        onRemove: () => {
+          setTerm("");
+          void navigate({ search: (prev) => ({ ...prev, q: undefined, page: undefined }) });
+        },
+      });
+    }
+    if (statusFilter) {
+      list.push({
+        id: "status",
+        label: "Status",
+        value: statusFilter,
+        onRemove: () => handleStatusChange("all"),
+      });
+    }
+    list.push(
+      ...buildRecordFilterChips(filterState, {
+        onUpdate: handleAdvancedFilterChange,
+        capabilities: { salesRep: false, activities: false },
+      }),
+    );
+    return list;
+  }, [q, statusFilter, filterState, navigate]);
 
   const listVariables = {
     search: q,
@@ -311,6 +386,12 @@ function SalesOrdersPage() {
               </SelectContent>
             </Select>
 
+            <AdvancedFiltersPopover
+              value={filterState}
+              onChange={handleAdvancedFilterChange}
+              capabilities={{ salesRep: false, activities: false }}
+            />
+
             <Button
               variant="ghost"
               size="icon"
@@ -325,6 +406,25 @@ function SalesOrdersPage() {
           </div>
         }
       />
+
+      {activeChips.length > 0 && (
+        <FilterChipsBar
+          chips={activeChips}
+          onClearAll={() => {
+            setTerm("");
+            setStatusFilter("");
+            void navigate({
+              search: (prev) => ({
+                ...prev,
+                ...serializeRecordFilterSearch(clearRecordFilterState()),
+                q: undefined,
+                status: undefined,
+                page: undefined,
+              }),
+            });
+          }}
+        />
+      )}
 
       {/* Main Content Area */}
       <div

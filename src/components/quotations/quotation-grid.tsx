@@ -148,6 +148,10 @@ export function QuotationGrid({
       {rows.map((row) => {
         const isRowBusy = activeActionId === row.name;
         const isDraft = row.docstatus === 0;
+        const isLostOrCancelled =
+          row.status?.toLowerCase() === "lost" ||
+          row.status?.toLowerCase() === "cancelled" ||
+          row.docstatus === 2;
 
         return (
           <div
@@ -209,6 +213,11 @@ export function QuotationGrid({
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         onClick={() => handleCreateSalesOrder(row)}
+                        disabled={
+                          row.status?.toLowerCase() === "lost" ||
+                          row.status?.toLowerCase() === "cancelled" ||
+                          row.docstatus === 2
+                        }
                         className="gap-2 cursor-pointer font-medium text-primary"
                       >
                         <ShoppingCart className="size-3.5" />
@@ -281,8 +290,13 @@ export function QuotationGrid({
                 size="sm"
                 variant="outline"
                 onClick={() => handleCreateSalesOrder(row)}
-                disabled={isRowBusy}
+                disabled={isRowBusy || isLostOrCancelled}
                 className="w-full h-8 text-[11px] font-medium gap-1.5 text-foreground/85 hover:text-foreground"
+                title={
+                  isLostOrCancelled
+                    ? "Lost or cancelled quotations cannot be converted"
+                    : "Create sales order"
+                }
               >
                 <ShoppingCart className="size-3.5 text-muted-foreground" />
                 <span>Create sales order</span>

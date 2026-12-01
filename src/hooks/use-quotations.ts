@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import * as api from "@/lib/api";
 import type { Quotation, Item } from "@/lib/api";
 import { notifyEntityChange } from "@/lib/change-notifications";
+import { friendlyFrappeError } from "@/lib/frappe-error";
 
 export const QUOTATION_QUERY_ROOT = "quotations";
 
@@ -22,10 +23,7 @@ export function quotationListOptions(variables: QuotationListVariables) {
   });
 }
 
-export function quotationCountOptions(
-  search: string,
-  filters: api.FrappeFilterTuple[] = [],
-) {
+export function quotationCountOptions(search: string, filters: api.FrappeFilterTuple[] = []) {
   return queryOptions({
     queryKey: [QUOTATION_QUERY_ROOT, "count", search, filters],
     queryFn: () => api.countQuotations(search, filters),
@@ -59,6 +57,40 @@ export function customersListOptions() {
   });
 }
 
+export function currenciesListOptions() {
+  return queryOptions({
+    queryKey: ["currencies", "options"],
+    queryFn: () => api.listCurrencies(),
+    staleTime: 30 * 60 * 1000,
+  });
+}
+
+export function defaultCompanyOptions() {
+  return queryOptions({
+    queryKey: ["company", "default"],
+    queryFn: () => api.getDefaultCompany(),
+    staleTime: 30 * 60 * 1000,
+  });
+}
+
+export function incotermsListOptions() {
+  return queryOptions({
+    queryKey: ["incoterms", "options"],
+    queryFn: () => api.listIncoterms(),
+    staleTime: 30 * 60 * 1000,
+  });
+}
+
+export function exchangeRateOptions(from: string, to: string, date: string) {
+  return queryOptions({
+    queryKey: ["exchange-rate", from, to, date],
+    queryFn: () => api.getExchangeRate(from, to, date),
+    enabled: Boolean(from && to && from !== to),
+    retry: 1,
+    staleTime: 60 * 1000,
+  });
+}
+
 function useInvalidateQuotations() {
   const queryClient = useQueryClient();
   return () => queryClient.invalidateQueries({ queryKey: [QUOTATION_QUERY_ROOT] });
@@ -84,20 +116,36 @@ export function useSaveQuotation() {
       void queryClient.invalidateQueries({ queryKey: ["deals"] });
       const qName =
         variables.name ||
-        (doc && typeof doc === "object" ? String((doc as Record<string, unknown>)["name"] || "") : "");
+        (doc && typeof doc === "object"
+          ? String((doc as Record<string, unknown>)["name"] || "")
+          : "");
       if (doc && typeof doc === "object" && qName) {
         queryClient.setQueryData([QUOTATION_QUERY_ROOT, "detail", qName], doc);
       }
       const itemsList = Array.isArray(variables.values["items"])
         ? (variables.values["items"] as Array<Record<string, unknown>>)
         : [];
-      const currency = (variables.values["currency"] as string) || (doc && typeof doc === "object" ? (doc as any)["currency"] : undefined) || "PKR";
-      const itemsSummary = itemsList.length > 0
-        ? `${itemsList.length} line item(s): ${itemsList.map(it => `${it["item_code"] || it["item_name"] || "Item"} (Qty: ${it["qty"] || 1}, Rate: ${currency} ${Number(it["rate"] || 0).toLocaleString()})`).join("; ")}`
-        : "";
+      const currency =
+        (variables.values["currency"] as string) ||
+        (doc && typeof doc === "object"
+          ? (doc as Record<string, unknown>)["currency"]
+          : undefined) ||
+        "PKR";
+      const itemsSummary =
+        itemsList.length > 0
+          ? `${itemsList.length} line item(s): ${itemsList.map((it) => `${it["item_code"] || it["item_name"] || "Item"} (Qty: ${it["qty"] || 1}, Rate: ${currency} ${Number(it["rate"] || 0).toLocaleString()})`).join("; ")}`
+          : "";
 
-      const grandTotalVal = variables.values["grand_total"] || (doc && typeof doc === "object" ? (doc as any)["grand_total"] : undefined);
-      const partyName = String(variables.values["party_name"] || (doc && typeof doc === "object" ? (doc as any)["party_name"] : "") || "");
+      const grandTotalVal =
+        variables.values["grand_total"] ||
+        (doc && typeof doc === "object"
+          ? (doc as Record<string, unknown>)["grand_total"]
+          : undefined);
+      const partyName = String(
+        variables.values["party_name"] ||
+          (doc && typeof doc === "object" ? (doc as Record<string, unknown>)["party_name"] : "") ||
+          "",
+      );
 
       void notifyEntityChange({
         doctype: api.QUOTATION_DOCTYPE,
@@ -106,18 +154,26 @@ export function useSaveQuotation() {
         eventCategory: "quotations",
         summary: `Customer: ${partyName || "N/A"}${grandTotalVal ? ` | Total: ${currency} ${Number(grandTotalVal).toLocaleString()}` : ""}${itemsList.length > 0 ? ` | ${itemsList.length} item(s)` : ""}`,
         details: {
-          "Customer": partyName || undefined,
-          "Grand Total": grandTotalVal ? `PKR ${Number(grandTotalVal).toLocaleString()}` : undefined,
+          Customer: partyName || undefined,
+          "Grand Total": grandTotalVal
+            ? `${currency} ${Number(grandTotalVal).toLocaleString()}`
+            : undefined,
           "Total Line Items": itemsList.length > 0 ? itemsList.length : undefined,
           "Line Items": itemsSummary || undefined,
-          "Valid Till": String(variables.values["valid_till"] || (doc && typeof doc === "object" ? (doc as any)["valid_till"] : "") || ""),
+          "Valid Till": String(
+            variables.values["valid_till"] ||
+              (doc && typeof doc === "object"
+                ? (doc as Record<string, unknown>)["valid_till"]
+                : "") ||
+              "",
+          ),
           "Source Deal": String(variables.values["crm_deal"] || ""),
         },
       });
       toast.success(variables.name ? "Quotation updated" : "Quotation created as draft");
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "Could not save the quotation");
+      toast.error(friendlyFrappeError(error, "Could not save the quotation"));
     },
   });
 }
@@ -132,8 +188,16 @@ export function useSubmitQuotation() {
         queryClient.setQueryData([QUOTATION_QUERY_ROOT, "detail", name], data);
       }
       void invalidate();
-      const party = (data && typeof data === "object" ? (data as any)["party_name"] : "") || "";
-      const grandTotal = (data && typeof data === "object" ? (data as any)["grand_total"] : 0) || 0;
+      const party =
+        (data && typeof data === "object" ? (data as Record<string, unknown>)["party_name"] : "") ||
+        "";
+      const grandTotal =
+        (data && typeof data === "object" ? (data as Record<string, unknown>)["grand_total"] : 0) ||
+        0;
+      const currency =
+        (data && typeof data === "object"
+          ? (data as Record<string, unknown>)["currency"]
+          : undefined) || "PKR";
       void notifyEntityChange({
         doctype: api.QUOTATION_DOCTYPE,
         docname: name,
@@ -141,15 +205,17 @@ export function useSubmitQuotation() {
         eventCategory: "quotations",
         summary: `Quotation ${name} was officially SUBMITTED to ERP Backend for ${party || "customer"}.`,
         details: {
-          "Customer": party || undefined,
-          "Grand Total": grandTotal ? `PKR ${Number(grandTotal).toLocaleString()}` : undefined,
-          "Status": "Submitted",
+          Customer: party || undefined,
+          "Grand Total": grandTotal
+            ? `${currency} ${Number(grandTotal).toLocaleString()}`
+            : undefined,
+          Status: "Submitted",
         },
       });
       toast.success("Quotation submitted");
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "Could not submit quotation");
+      toast.error(friendlyFrappeError(error, "Could not submit quotation"));
     },
   });
 }
@@ -163,17 +229,38 @@ export function useCancelQuotation() {
       void notifyEntityChange({
         doctype: api.QUOTATION_DOCTYPE,
         docname: name,
-        action: "Cancelled / Declared Lost",
+        action: "Cancelled",
         eventCategory: "quotations",
-        summary: `Quotation ${name} has been cancelled or declared lost.`,
-        details: {
-          "Status": "Cancelled",
-        },
+        summary: `Quotation ${name} has been cancelled.`,
+        details: { Status: "Cancelled" },
       });
-      toast.success("Quotation cancelled / marked as lost");
+      toast.success("Quotation cancelled");
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "Could not cancel quotation");
+      toast.error(friendlyFrappeError(error, "Could not cancel quotation"));
+    },
+  });
+}
+
+export function useDeclareQuotationLost() {
+  const invalidate = useInvalidateQuotations();
+  return useMutation({
+    mutationFn: (args: { name: string; lostReasons?: string[]; detailedReason?: string }) =>
+      api.declareQuotationLost(args.name, args.lostReasons, args.detailedReason),
+    onSuccess: (_data, args) => {
+      void invalidate();
+      void notifyEntityChange({
+        doctype: api.QUOTATION_DOCTYPE,
+        docname: args.name,
+        action: "Declared Lost",
+        eventCategory: "quotations",
+        summary: `Quotation ${args.name} was marked as lost.`,
+        details: { Status: "Lost" },
+      });
+      toast.success("Quotation marked as lost");
+    },
+    onError: (error) => {
+      toast.error(friendlyFrappeError(error, "Could not mark quotation as lost"));
     },
   });
 }
@@ -193,7 +280,12 @@ export function useDeleteQuotation() {
       toast.success("Quotation deleted");
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "Could not delete quotation");
+      const msg = friendlyFrappeError(error, "Could not delete quotation");
+      if (/submitted record cannot be deleted/i.test(msg)) {
+        toast.error("Submitted quotation cannot be deleted. Please cancel it first.");
+      } else {
+        toast.error(msg);
+      }
     },
   });
 }

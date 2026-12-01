@@ -250,7 +250,10 @@ describe("link targets", () => {
     // Company and Customer allow their explicit safe fields and drop unsafe ones
     const companyQuery = new URLSearchParams(
       buildLinkQuery(
-        new URLSearchParams({ fields: '["name","default_currency","api_secret"]', limit_page_length: "1" }),
+        new URLSearchParams({
+          fields: '["name","default_currency","api_secret"]',
+          limit_page_length: "1",
+        }),
         "Company",
       ),
     );
@@ -268,6 +271,18 @@ describe("link targets", () => {
   });
 });
 
+describe("currency & exchange rate routing", () => {
+  it("allows the ERP exchange-rate method (GET only)", () => {
+    expect(
+      classifyRequest("GET", "api/method/erpnext.setup.utils.get_exchange_rate", none)?.kind,
+    ).toBe("org-read");
+    expect(
+      classifyRequest("POST", "api/method/erpnext.setup.utils.get_exchange_rate", none),
+    ).toBeNull();
+    expect(isErpNextRequest("api/method/erpnext.setup.utils.get_exchange_rate")).toBe(true);
+  });
+});
+
 describe("isErpNextRequest", () => {
   it("routes Quotation, Sales Order, Item and Customer to ERP Backend", () => {
     expect(isErpNextRequest("api/resource/Quotation")).toBe(true);
@@ -276,6 +291,8 @@ describe("isErpNextRequest", () => {
     expect(isErpNextRequest("api/resource/Item")).toBe(true);
     expect(isErpNextRequest("api/resource/Customer")).toBe(true);
     expect(isErpNextRequest("api/resource/Company")).toBe(true);
+    expect(isErpNextRequest("api/resource/Currency")).toBe(true);
+    expect(isErpNextRequest("api/resource/Incoterm")).toBe(true);
   });
 
   it("routes CRM entities to CRM Backend (not ERP Backend)", () => {
@@ -891,9 +908,12 @@ describe("validateMethodBody", () => {
 
       // Rejects invalid interval_minutes
       expect(
-        validateMethodBody("api/method/custom_crm_sync.api.notify.save_user_notification_settings", {
-          payload: { interval_minutes: 0 },
-        }).ok,
+        validateMethodBody(
+          "api/method/custom_crm_sync.api.notify.save_user_notification_settings",
+          {
+            payload: { interval_minutes: 0 },
+          },
+        ).ok,
       ).toBe(false);
     });
   });
@@ -1092,16 +1112,25 @@ describe("main doctypes", () => {
 
   it("classifies CRM Notification Settings as org-read and org-write", () => {
     expect(
-      classifyRequest("GET", "api/resource/CRM Notification Settings/CRM Notification Settings", none)?.kind,
+      classifyRequest(
+        "GET",
+        "api/resource/CRM Notification Settings/CRM Notification Settings",
+        none,
+      )?.kind,
     ).toBe("org-read");
     expect(
-      classifyRequest("PUT", "api/resource/CRM Notification Settings/CRM Notification Settings", none)?.kind,
+      classifyRequest(
+        "PUT",
+        "api/resource/CRM Notification Settings/CRM Notification Settings",
+        none,
+      )?.kind,
     ).toBe("org-write");
   });
 
   it("allows get_activity_counts only for CRM Deal and CRM Lead", () => {
     expect(
-      classifyRequest("POST", "api/method/custom_crm_sync.api.stats.get_activity_counts", none)?.kind,
+      classifyRequest("POST", "api/method/custom_crm_sync.api.stats.get_activity_counts", none)
+        ?.kind,
     ).toBe("org-write");
 
     expect(

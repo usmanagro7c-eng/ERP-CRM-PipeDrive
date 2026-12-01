@@ -11,6 +11,8 @@ import {
   Loader2,
   Eye,
   MessageCircle,
+  Ban,
+  XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -31,7 +33,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useSubmitQuotation, useDeleteQuotation, type Quotation } from "@/hooks/use-quotations";
+import {
+  useSubmitQuotation,
+  useDeleteQuotation,
+  useCancelQuotation,
+  useDeclareQuotationLost,
+  type Quotation,
+} from "@/hooks/use-quotations";
 import { useCreateSalesOrderFromQuotation } from "@/hooks/use-sales-orders";
 import { QuotationWhatsAppModal } from "@/components/quotations/quotation-whatsapp-modal";
 import { cn } from "@/lib/utils";
@@ -81,11 +89,15 @@ export function QuotationTable({
   const navigate = useNavigate();
   const submitMutation = useSubmitQuotation();
   const deleteMutation = useDeleteQuotation();
+  const cancelMutation = useCancelQuotation();
+  const declareLostMutation = useDeclareQuotationLost();
   const createOrderMutation = useCreateSalesOrderFromQuotation();
 
   const [activeActionId, setActiveActionId] = useState<string | null>(null);
   const [whatsAppQuotation, setWhatsAppQuotation] = useState<Quotation | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Quotation | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<Quotation | null>(null);
+  const [lostTarget, setLostTarget] = useState<Quotation | null>(null);
 
   async function handleSubmit(q: Quotation) {
     setActiveActionId(q.name);
@@ -103,6 +115,30 @@ export function QuotationTable({
     try {
       await deleteMutation.mutateAsync(name);
       setDeleteTarget(null);
+    } finally {
+      setActiveActionId(null);
+    }
+  }
+
+  async function confirmCancel() {
+    if (!cancelTarget) return;
+    const name = cancelTarget.name;
+    setActiveActionId(name);
+    try {
+      await cancelMutation.mutateAsync(name);
+      setCancelTarget(null);
+    } finally {
+      setActiveActionId(null);
+    }
+  }
+
+  async function confirmLost() {
+    if (!lostTarget) return;
+    const name = lostTarget.name;
+    setActiveActionId(name);
+    try {
+      await declareLostMutation.mutateAsync({ name });
+      setLostTarget(null);
     } finally {
       setActiveActionId(null);
     }
@@ -166,6 +202,10 @@ export function QuotationTable({
           {rows.map((row) => {
             const isRowBusy = activeActionId === row.name;
             const isDraft = row.docstatus === 0;
+            const isLostOrCancelled =
+              row.status?.toLowerCase() === "lost" ||
+              row.status?.toLowerCase() === "cancelled" ||
+              row.docstatus === 2;
 
             return (
               <TableRow
@@ -235,9 +275,13 @@ export function QuotationTable({
                       size="sm"
                       variant="contrast"
                       onClick={() => handleCreateSalesOrder(row)}
-                      disabled={isRowBusy}
+                      disabled={isRowBusy || isLostOrCancelled}
                       className="h-6.5 text-[11px] font-semibold gap-1 px-2.5 shadow-2xs"
-                      title="Convert this quotation to a Sales Order"
+                      title={
+                        isLostOrCancelled
+                          ? "Lost or cancelled quotations cannot be converted"
+                          : "Convert this quotation to a Sales Order"
+                      }
                     >
                       <ShoppingCart className="size-3" />
                       <span className="hidden sm:inline">Convert to Order</span>
@@ -294,10 +338,31 @@ export function QuotationTable({
                             Submit Quotation
                           </DropdownMenuItem>
                         )}
-                        <DropdownMenuItem onClick={() => handleCreateSalesOrder(row)}>
+                        <DropdownMenuItem
+                          onClick={() => handleCreateSalesOrder(row)}
+                          disabled={isLostOrCancelled}
+                        >
                           <ShoppingCart className="size-3.5 mr-1.5 text-emerald-700 dark:text-emerald-400" />
                           Convert to Sales Order
                         </DropdownMenuItem>
+                        {!isDraft && !isLostOrCancelled && row.status?.toLowerCase() !== "ordered" && (
+                          <DropdownMenuItem
+                            onClick={() => setLostTarget(row)}
+                            className="text-amber-700 dark:text-amber-400"
+                          >
+                            <Ban className="size-3.5 mr-1.5" />
+                            Mark as Lost
+                          </DropdownMenuItem>
+                        )}
+                        {!isDraft && row.docstatus !== 2 && (
+                          <DropdownMenuItem
+                            onClick={() => setCancelTarget(row)}
+                            className="text-rose-700 dark:text-rose-400"
+                          >
+                            <XCircle className="size-3.5 mr-1.5" />
+                            Cancel Quotation
+                          </DropdownMenuItem>
+                        )}
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
                           className="text-destructive focus:text-destructive"
@@ -332,6 +397,28 @@ export function QuotationTable({
         description="This quotation will be permanently removed. This action cannot be undone."
         pending={deleteMutation.isPending || (deleteTarget !== null && activeActionId === deleteTarget.name)}
         onConfirm={() => void confirmDelete()}
+      />
+
+      <ConfirmDialog
+        open={cancelTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !cancelMutation.isPending) setCancelTarget(null);
+        }}
+        title={`Cancel quotation ${cancelTarget?.name || ""}?`}
+        description="This will cancel the submitted quotation in ERPNext."
+        pending={cancelMutation.isPending || (cancelTarget !== null && activeActionId === cancelTarget.name)}
+        onConfirm={() => void confirmCancel()}
+      />
+
+      <ConfirmDialog
+        open={lostTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !declareLostMutation.isPending) setLostTarget(null);
+        }}
+        title={`Mark quotation ${lostTarget?.name || ""} as lost?`}
+        description="This will mark the quotation as Lost. It will no longer be convertible to a Sales Order."
+        pending={declareLostMutation.isPending || (lostTarget !== null && activeActionId === lostTarget.name)}
+        onConfirm={() => void confirmLost()}
       />
     </div>
   );

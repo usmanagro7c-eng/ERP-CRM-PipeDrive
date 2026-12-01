@@ -63,6 +63,9 @@ export const ERPNEXT_DOCTYPES = new Set([
   "Sales Order Item",
   "Payment Terms Template",
   "Tax Category",
+  "Currency",
+  "Incoterm",
+  "Quotation Lost Reason",
 ]);
 
 export const DEFAULT_LINK_TARGETS = new Set([
@@ -101,6 +104,8 @@ export const DEFAULT_LINK_TARGETS = new Set([
   "CRM Note",
   "CRM Call Log",
   "CRM Products",
+  "Incoterm",
+  "Quotation Lost Reason",
 ]);
 
 /**
@@ -266,6 +271,9 @@ export function classifyRequest(
       const dt = searchParams.get("doctype") ?? "";
       return MAIN_DOCTYPES.has(dt) ? { kind: "count" } : null;
     }
+    if (path === "api/method/erpnext.setup.utils.get_exchange_rate") {
+      return { kind: "org-read" };
+    }
     const list = ANY_RESOURCE_LIST.exec(path);
     if (list?.[1]) return { kind: "link-read", doctype: list[1] };
     return null;
@@ -277,7 +285,8 @@ export function classifyRequest(
     if (
       path === "api/method/frappe.client.set_value" ||
       path === "api/method/frappe.client.cancel" ||
-      path === "api/method/erpnext.selling.doctype.quotation.quotation.declare_order_lost" ||
+      path === "api/method/run_doc_method" ||
+      path === "api/method/frappe.handler.run_doc_method" ||
       path === "api/method/frappe.desk.form.utils.add_comment" ||
       path === "api/method/frappe.core.doctype.communication.email.make" ||
       path === "api/method/crm.api.dashboard.get_dashboard" ||
@@ -377,9 +386,7 @@ export function buildLinkQuery(incoming: URLSearchParams, doctype?: string): str
       const rawFields = incoming.get("fields");
       const parsed = rawFields ? (JSON.parse(rawFields) as unknown) : null;
       if (Array.isArray(parsed)) {
-        const filtered = parsed.filter(
-          (f): f is string => typeof f === "string" && safeSet.has(f),
-        );
+        const filtered = parsed.filter((f): f is string => typeof f === "string" && safeSet.has(f));
         if (filtered.length > 0) {
           allowedFields = filtered;
         }

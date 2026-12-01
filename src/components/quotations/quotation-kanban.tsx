@@ -364,6 +364,10 @@ export function QuotationKanban({
                   const isRowBusy = activeActionId === q.name;
                   const isMoving = movingId === q.name;
                   const isDraft = q.docstatus === 0;
+                  const isLostOrCancelled =
+                    q.status?.toLowerCase() === "lost" ||
+                    q.status?.toLowerCase() === "cancelled" ||
+                    q.docstatus === 2;
 
                   return (
                     <div
@@ -440,6 +444,11 @@ export function QuotationKanban({
 
                               <DropdownMenuItem
                                 onClick={(e) => handleCreateSalesOrder(q, e)}
+                                disabled={
+                                  q.status?.toLowerCase() === "lost" ||
+                                  q.status?.toLowerCase() === "cancelled" ||
+                                  q.docstatus === 2
+                                }
                                 className="gap-2 cursor-pointer font-medium text-emerald-700 dark:text-emerald-400"
                               >
                                 <ShoppingCart className="size-3.5" />
@@ -528,8 +537,13 @@ export function QuotationKanban({
                           size="sm"
                           variant="outline"
                           onClick={(e) => handleCreateSalesOrder(q, e)}
-                          disabled={isRowBusy || isMoving}
+                          disabled={isRowBusy || isMoving || isLostOrCancelled}
                           className="w-full h-8 text-[11px] font-medium gap-1.5 text-foreground/85 hover:text-foreground"
+                          title={
+                            isLostOrCancelled
+                              ? "Lost or cancelled quotations cannot be converted"
+                              : "Create sales order"
+                          }
                         >
                           <ShoppingCart className="size-3.5 text-muted-foreground" />
                           <span>Create sales order</span>

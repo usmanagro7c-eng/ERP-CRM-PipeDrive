@@ -163,7 +163,8 @@ export async function listOrganizations(params: ListParams): Promise<Record<stri
   const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
   for (const row of rows) {
     const docname = typeof row["name"] === "string" ? row["name"].trim() : "";
-    const orgLabel = typeof row["organization_name"] === "string" ? row["organization_name"].trim() : "";
+    const orgLabel =
+      typeof row["organization_name"] === "string" ? row["organization_name"].trim() : "";
     if (docname) knownOrganizations.set(docname.toLowerCase(), docname);
     if (orgLabel && docname) knownOrganizations.set(orgLabel.toLowerCase(), docname);
   }
@@ -214,7 +215,8 @@ export async function createOrganization(
   const data = unwrapResourceData<unknown>(payload);
   const org = (data ?? {}) as Record<string, unknown>;
   const docname = typeof org["name"] === "string" ? org["name"].trim() : "";
-  const orgLabel = typeof org["organization_name"] === "string" ? org["organization_name"].trim() : "";
+  const orgLabel =
+    typeof org["organization_name"] === "string" ? org["organization_name"].trim() : "";
   if (docname) knownOrganizations.set(docname.toLowerCase(), docname);
   if (orgLabel && docname) knownOrganizations.set(orgLabel.toLowerCase(), docname);
   return org;
@@ -303,10 +305,7 @@ export async function listDeals(params: ListParams): Promise<Record<string, unkn
   return Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
 }
 
-export async function countDeals(
-  search = "",
-  filters: FrappeFilterTuple[] = [],
-): Promise<number> {
+export async function countDeals(search = "", filters: FrappeFilterTuple[] = []): Promise<number> {
   const query = new URLSearchParams({ doctype: DEAL_DOCTYPE });
   const all = [...filters];
   if (search) all.push(["organization", "like", `%${search}%`]);
@@ -352,10 +351,7 @@ export async function createDeal(
   }
 
   // Ensure Contact exists in CRM Backend if person details are given without a link
-  if (
-    !payload["contact"] &&
-    (payload["first_name"] || payload["email"] || payload["mobile_no"])
-  ) {
+  if (!payload["contact"] && (payload["first_name"] || payload["email"] || payload["mobile_no"])) {
     try {
       const contactName = await ensureContact({
         first_name: String(payload["first_name"] || payload["email"] || "Contact"),
@@ -470,10 +466,7 @@ export async function listLeads(params: ListParams): Promise<Record<string, unkn
   return Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
 }
 
-export async function countLeads(
-  search = "",
-  filters: FrappeFilterTuple[] = [],
-): Promise<number> {
+export async function countLeads(search = "", filters: FrappeFilterTuple[] = []): Promise<number> {
   const query = new URLSearchParams({ doctype: LEAD_DOCTYPE });
   const all = [...filters];
   if (search) all.push(["lead_name", "like", `%${search}%`]);
@@ -1012,11 +1005,15 @@ export interface Quotation {
   total_qty?: number;
   crm_deal?: string;
   items?: QuotationItem[];
+  conversion_rate?: number;
+  price_list_currency?: string;
+  plc_conversion_rate?: number;
+  incoterm?: string;
+  named_place?: string;
   creation?: string;
   modified?: string;
   [key: string]: unknown;
 }
-
 export interface SalesOrderItem {
   name?: string;
   item_code: string;
@@ -1090,9 +1087,7 @@ function buildMultiFieldSearchParams(
 }
 
 export async function listQuotations(params: ListParams): Promise<Quotation[]> {
-  const query = new URLSearchParams(
-    buildListQuery({ ...params, search: "" }, "party_name"),
-  );
+  const query = new URLSearchParams(buildListQuery({ ...params, search: "" }, "party_name"));
   const searchParams = buildMultiFieldSearchParams(params.search, params.filters, [
     "name",
     "party_name",
@@ -1186,6 +1181,72 @@ export async function getDefaultCompany(): Promise<{ company: string; currency: 
   }
 }
 
+export async function listIncoterms(): Promise<{ name: string; title?: string }[]> {
+  const query = new URLSearchParams({
+    fields: JSON.stringify(["name", "title"]),
+    limit_page_length: "0",
+    order_by: "name asc",
+  });
+  const payload = await proxyRequest(`api/resource/Incoterm?${query}`);
+  const data = unwrapResourceData<unknown>(payload);
+  const rows = Array.isArray(data) ? (data as { name: string; title?: string }[]) : [];
+  return rows.filter((r) => r?.name);
+}
+
+export async function listCurrencies(): Promise<{ name: string }[]> {
+  const query = new URLSearchParams({
+    fields: JSON.stringify(["name"]),
+    filters: JSON.stringify([["enabled", "=", 1]]),
+    limit_page_length: "0",
+    order_by: "name asc",
+  });
+  const payload = await proxyRequest(`api/resource/Currency?${query}`);
+  const data = unwrapResourceData<unknown>(payload);
+  const rows = Array.isArray(data) ? (data as { name: string }[]) : [];
+  return rows.filter((r) => r?.name);
+}
+
+export async function getExchangeRate(
+  fromCurrency: string,
+  toCurrency: string,
+  transactionDate: string,
+): Promise<number> {
+  if (fromCurrency === toCurrency) return 1;
+  const query = new URLSearchParams({
+    from_currency: fromCurrency,
+    to_currency: toCurrency,
+    transaction_date: transactionDate,
+    args: JSON.stringify({ for_selling: 1 }),
+  });
+  const payload = await proxyRequest(`api/method/erpnext.setup.utils.get_exchange_rate?${query}`);
+  const value = message(payload) as number | string | null | undefined;
+  const rate = Number(value);
+  if (!Number.isFinite(rate) || rate <= 0) {
+    throw new FrappeApiError(
+      500,
+      `Could not fetch exchange rate for ${fromCurrency} → ${toCurrency}. Please enter it manually or add a Currency Exchange record in ERP.`,
+    );
+  }
+  return rate;
+}
+
+async function resolveQuotationCurrencyFields(
+  values: Record<string, unknown>,
+): Promise<{ currency: string; conversion_rate: number }> {
+  const { currency: companyCurrency } = await getDefaultCompany();
+  const currency = String(values["currency"] || companyCurrency);
+  const explicit = Number(values["conversion_rate"]);
+  if (currency === companyCurrency) {
+    return { currency, conversion_rate: Number.isFinite(explicit) && explicit > 0 ? explicit : 1 };
+  }
+  if (Number.isFinite(explicit) && explicit > 0) {
+    return { currency, conversion_rate: explicit };
+  }
+  const date = String(values["transaction_date"] || new Date().toISOString().split("T")[0]!);
+  const conversion_rate = await getExchangeRate(currency, companyCurrency, date);
+  return { currency, conversion_rate };
+}
+
 export async function createQuotation(values: Record<string, unknown>): Promise<Quotation> {
   const partyName = typeof values["party_name"] === "string" ? values["party_name"].trim() : "";
   let finalParty = partyName;
@@ -1197,18 +1258,19 @@ export async function createQuotation(values: Record<string, unknown>): Promise<
     }
   }
 
-  const { company, currency } = await getDefaultCompany();
+  const { company, currency: companyCurrency } = await getDefaultCompany();
+  const { currency, conversion_rate } = await resolveQuotationCurrencyFields(values);
   const payload = await proxyRequest(`api/resource/${QUOTATION_DOCTYPE}`, {
     method: "POST",
     body: {
       quotation_to: "Customer",
       company: values["company"] || company,
       order_type: "Sales",
-      currency: values["currency"] || currency,
+      currency,
       selling_price_list: "Standard Selling",
-      conversion_rate: 1.0,
+      conversion_rate,
       plc_conversion_rate: 1.0,
-      transaction_date: new Date().toISOString().split("T")[0],
+      transaction_date: new Date().toISOString().split("T")[0]!,
       ...values,
       party_name: finalParty || values["party_name"],
     },
@@ -1240,8 +1302,20 @@ export async function updateQuotation(
     }
   }
 
+  let currencyFields: Record<string, unknown> = {};
+  const valuesCurrency = typeof values["currency"] === "string" ? values["currency"].trim() : "";
+  if (valuesCurrency) {
+    const { currency, conversion_rate } = await resolveQuotationCurrencyFields(values);
+    currencyFields = { currency, conversion_rate, plc_conversion_rate: 1.0 };
+    // Let explicit manual conversion_rate win
+    const explicit = Number(values["conversion_rate"]);
+    if (Number.isFinite(explicit) && explicit > 0) {
+      currencyFields["conversion_rate"] = explicit;
+    }
+  }
   const body = {
     ...values,
+    ...currencyFields,
     ...(finalParty ? { party_name: finalParty } : {}),
   };
 
@@ -1307,6 +1381,41 @@ export async function cancelQuotation(name: string): Promise<Quotation> {
   return (data ?? {}) as Quotation;
 }
 
+export async function declareQuotationLost(
+  name: string,
+  lostReasons: string[] = [],
+  detailedReason?: string,
+): Promise<void> {
+  let reasons = lostReasons.length > 0 ? lostReasons : [];
+  if (reasons.length === 0) {
+    try {
+      const opts = await getLinkOptions("Quotation Lost Reason");
+      if (opts[0]?.name) {
+        reasons = [opts[0].name];
+      }
+    } catch {
+      // fallback below
+    }
+  }
+  if (reasons.length === 0) {
+    reasons = ["Other"];
+  }
+  await proxyRequest("api/method/run_doc_method", {
+    method: "POST",
+    body: {
+      dt: QUOTATION_DOCTYPE,
+      dn: name,
+      doctype: QUOTATION_DOCTYPE,
+      method: "declare_enquiry_lost",
+      args: {
+        lost_reasons_list: reasons.map((r) => ({ lost_reason: r })),
+        competitors: [],
+        ...(detailedReason ? { detailed_reason: detailedReason } : {}),
+      },
+    },
+  });
+}
+
 export async function deleteQuotation(name: string): Promise<void> {
   await proxyRequest(`api/resource/${QUOTATION_DOCTYPE}/${encodeURIComponent(name)}`, {
     method: "DELETE",
@@ -1314,9 +1423,7 @@ export async function deleteQuotation(name: string): Promise<void> {
 }
 
 export async function listSalesOrders(params: ListParams): Promise<SalesOrder[]> {
-  const query = new URLSearchParams(
-    buildListQuery({ ...params, search: "" }, "customer"),
-  );
+  const query = new URLSearchParams(buildListQuery({ ...params, search: "" }, "customer"));
   const searchParams = buildMultiFieldSearchParams(params.search, params.filters, [
     "name",
     "customer",
@@ -1372,7 +1479,8 @@ export async function ensureCustomer(customerName: string): Promise<string> {
     if (Array.isArray(existing)) {
       for (const c of existing) {
         if (c.name) knownCustomers.set(c.name.trim().toLowerCase(), c.name);
-        if (c.customer_name && c.name) knownCustomers.set(c.customer_name.trim().toLowerCase(), c.name);
+        if (c.customer_name && c.name)
+          knownCustomers.set(c.customer_name.trim().toLowerCase(), c.name);
       }
       const match = existing.find(
         (c) =>
@@ -1524,7 +1632,11 @@ export async function createSalesOrderFromQuotation(
     delivery_date: delDate,
     order_type: "Sales",
     currency: fullQuotation.currency || currency,
+    conversion_rate: fullQuotation.conversion_rate,
+    plc_conversion_rate: fullQuotation.plc_conversion_rate,
     selling_price_list: fullQuotation.selling_price_list || "Standard Selling",
+    incoterm: fullQuotation.incoterm,
+    named_place: fullQuotation.named_place,
     items,
   });
 
@@ -2203,10 +2315,10 @@ export async function getRecordActivities(
 export async function getActivityCounts(
   doctype: "CRM Deal" | "CRM Lead",
 ): Promise<Record<string, number>> {
-  const payload = await proxyRequest(
-    "api/method/custom_crm_sync.api.stats.get_activity_counts",
-    { method: "POST", body: { doctype } },
-  );
+  const payload = await proxyRequest("api/method/custom_crm_sync.api.stats.get_activity_counts", {
+    method: "POST",
+    body: { doctype },
+  });
   const res = message(payload) as { counts?: Record<string, number> } | undefined;
   return res?.counts && typeof res.counts === "object" ? res.counts : {};
 }
@@ -2362,31 +2474,28 @@ export async function saveUserNotificationSettings(
 
   const row = toFrappeUserRow(settings);
 
-  await proxyRequest(
-    "api/method/custom_crm_sync.api.notify.save_user_notification_settings",
-    {
-      method: "POST",
-      body: {
-        payload: {
-          user: settings.userId,
-          enabled: row.enabled,
-          email: row.email,
-          alternate_email: row.alternate_email,
-          delivery_mode: row.delivery_mode,
-          scheduled_time: row.scheduled_time,
-          interval_minutes: row.interval_minutes,
-          deal_stage_change: row.deal_stage_change,
-          deal_updates: row.deal_updates,
-          leads: row.leads,
-          tasks: row.tasks,
-          quotations: row.quotations,
-          sales_orders: row.sales_orders,
-          other_records: row.other_records,
-          notify_own_actions: row.notify_own_actions,
-        },
+  await proxyRequest("api/method/custom_crm_sync.api.notify.save_user_notification_settings", {
+    method: "POST",
+    body: {
+      payload: {
+        user: settings.userId,
+        enabled: row.enabled,
+        email: row.email,
+        alternate_email: row.alternate_email,
+        delivery_mode: row.delivery_mode,
+        scheduled_time: row.scheduled_time,
+        interval_minutes: row.interval_minutes,
+        deal_stage_change: row.deal_stage_change,
+        deal_updates: row.deal_updates,
+        leads: row.leads,
+        tasks: row.tasks,
+        quotations: row.quotations,
+        sales_orders: row.sales_orders,
+        other_records: row.other_records,
+        notify_own_actions: row.notify_own_actions,
       },
     },
-  );
+  });
 
   return { success: true };
 }
@@ -2410,7 +2519,9 @@ export async function sendUserTestNotification(
   );
   const data =
     (payload as { message?: { success: boolean; recipients: string[] } }).message ?? payload;
-  return (data as { success: boolean; recipients: string[] }) || { success: true, recipients: [email] };
+  return (
+    (data as { success: boolean; recipients: string[] }) || { success: true, recipients: [email] }
+  );
 }
 
 // Local type import to avoid a circular-looking import in editors.

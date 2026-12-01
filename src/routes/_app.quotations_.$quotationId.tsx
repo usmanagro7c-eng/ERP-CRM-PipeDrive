@@ -21,6 +21,8 @@ import {
   RefreshCw,
   ShoppingCart,
   Trash2,
+  XCircle,
+  Ban,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -44,6 +46,8 @@ import {
 } from "@/components/ui/table";
 import {
   quotationDetailOptions,
+  useCancelQuotation,
+  useDeclareQuotationLost,
   useDeleteQuotation,
   useSubmitQuotation,
   type Quotation,
@@ -106,9 +110,13 @@ function QuotationDetailPage() {
   const [salesOrderModalOpen, setSalesOrderModalOpen] = useState(false);
   const [whatsAppModalOpen, setWhatsAppModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<string | null>(null);
+  const [lostTarget, setLostTarget] = useState<string | null>(null);
 
   const submitMutation = useSubmitQuotation();
   const deleteMutation = useDeleteQuotation();
+  const cancelMutation = useCancelQuotation();
+  const declareLostMutation = useDeclareQuotationLost();
 
   if (isLoading) {
     return (
@@ -148,6 +156,11 @@ function QuotationDetailPage() {
 
   const isDraft = quotation.docstatus === 0;
   const isOrdered = quotation.status?.toLowerCase() === "ordered";
+  const isLost = quotation.status?.toLowerCase() === "lost";
+  const isCancelled = quotation.docstatus === 2 || quotation.status?.toLowerCase() === "cancelled";
+  const canConvertToSalesOrder = !isDraft && !isLost && !isCancelled;
+  const canDeclareLost = !isDraft && !isLost && !isCancelled && !isOrdered;
+  const canCancel = !isDraft && !isCancelled;
   const items = quotation.items || [];
   const totalQty = items.reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
   const grandTotal = Number(quotation.grand_total || 0);
@@ -171,6 +184,30 @@ function QuotationDetailPage() {
       // toast handled in hook
     } finally {
       setDeleteTarget(null);
+    }
+  }
+
+  async function confirmCancel() {
+    if (!cancelTarget) return;
+    try {
+      await cancelMutation.mutateAsync(cancelTarget);
+      await refetch();
+    } catch {
+      // toast handled in hook
+    } finally {
+      setCancelTarget(null);
+    }
+  }
+
+  async function confirmLost() {
+    if (!lostTarget) return;
+    try {
+      await declareLostMutation.mutateAsync({ name: lostTarget });
+      await refetch();
+    } catch {
+      // toast handled in hook
+    } finally {
+      setLostTarget(null);
     }
   }
 
@@ -223,6 +260,16 @@ function QuotationDetailPage() {
             size="sm"
             variant="contrast"
             onClick={() => setSalesOrderModalOpen(true)}
+            disabled={!canConvertToSalesOrder}
+            title={
+              canConvertToSalesOrder
+                ? "Convert to Sales Order"
+                : isLost
+                  ? "Lost quotations cannot be converted"
+                  : isCancelled
+                    ? "Cancelled quotations cannot be converted"
+                    : "Submit quotation before converting"
+            }
             className="h-7 text-xs font-semibold px-2 gap-1 shrink-0"
           >
             <ShoppingCart className="size-3.5" />
@@ -263,6 +310,22 @@ function QuotationDetailPage() {
               <DropdownMenuItem onClick={() => setEditModalOpen(true)} className="cursor-pointer">
                 <Edit2 className="size-3.5 mr-2" /> Edit
               </DropdownMenuItem>
+              {canDeclareLost && (
+                <DropdownMenuItem
+                  onClick={() => setLostTarget(quotationId)}
+                  className="cursor-pointer text-amber-700 dark:text-amber-400"
+                >
+                  <Ban className="size-3.5 mr-2" /> Mark as Lost
+                </DropdownMenuItem>
+              )}
+              {canCancel && (
+                <DropdownMenuItem
+                  onClick={() => setCancelTarget(quotationId)}
+                  className="cursor-pointer text-rose-700 dark:text-rose-400"
+                >
+                  <XCircle className="size-3.5 mr-2" /> Cancel
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -314,7 +377,16 @@ function QuotationDetailPage() {
             size="sm"
             variant="contrast"
             onClick={() => setSalesOrderModalOpen(true)}
-            title="Convert to Sales Order"
+            disabled={!canConvertToSalesOrder}
+            title={
+              canConvertToSalesOrder
+                ? "Convert to Sales Order"
+                : isLost
+                  ? "Lost quotations cannot be converted"
+                  : isCancelled
+                    ? "Cancelled quotations cannot be converted"
+                    : "Submit quotation before converting"
+            }
             aria-label="Convert to Sales Order"
             className="h-7 text-xs font-semibold px-2.5 sm:px-3 gap-1.5 shrink-0"
           >
@@ -361,11 +433,30 @@ function QuotationDetailPage() {
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => setSalesOrderModalOpen(true)}
+                disabled={!canConvertToSalesOrder}
                 className="cursor-pointer gap-2 font-medium text-emerald-700 dark:text-emerald-400"
               >
                 <ShoppingCart className="size-3.5" />
                 <span>Convert to Sales Order</span>
               </DropdownMenuItem>
+              {canDeclareLost && (
+                <DropdownMenuItem
+                  onClick={() => setLostTarget(quotationId)}
+                  className="cursor-pointer gap-2 text-amber-700 dark:text-amber-400 focus:text-amber-700 dark:text-amber-400"
+                >
+                  <Ban className="size-3.5" />
+                  <span>Mark as Lost</span>
+                </DropdownMenuItem>
+              )}
+              {canCancel && (
+                <DropdownMenuItem
+                  onClick={() => setCancelTarget(quotationId)}
+                  className="cursor-pointer gap-2 text-rose-700 dark:text-rose-400 focus:text-rose-700 dark:text-rose-400"
+                >
+                  <XCircle className="size-3.5" />
+                  <span>Cancel Quotation</span>
+                </DropdownMenuItem>
+              )}
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onClick={() => setDeleteTarget(quotationId)}
@@ -443,13 +534,28 @@ function QuotationDetailPage() {
                   Grand Total
                 </div>
                 <div className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-tight">
-                  <span className="text-xs font-semibold text-muted-foreground mr-1.5">{currency}</span>
-                  {grandTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <span className="text-xs font-semibold text-muted-foreground mr-1.5">
+                    {currency}
+                  </span>
+                  {grandTotal.toLocaleString(undefined, {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
                 </div>
                 <Button
                   size="sm"
                   variant="contrast"
                   onClick={() => setSalesOrderModalOpen(true)}
+                  disabled={!canConvertToSalesOrder}
+                  title={
+                    canConvertToSalesOrder
+                      ? "Convert to Sales Order"
+                      : isLost
+                        ? "Lost quotations cannot be converted"
+                        : isCancelled
+                          ? "Cancelled quotations cannot be converted"
+                          : "Submit quotation before converting"
+                  }
                   className="w-full h-7 text-xs font-semibold px-3 gap-1.5 mt-1"
                 >
                   <ShoppingCart className="size-3" />
@@ -481,7 +587,9 @@ function QuotationDetailPage() {
                         <TableHead className="w-[50px] pl-4">#</TableHead>
                         <TableHead className="min-w-[180px]">Item Code / Name</TableHead>
                         <TableHead className="text-right w-[90px]">Qty</TableHead>
-                        <TableHead className="text-right min-w-[110px]">Rate ({currency})</TableHead>
+                        <TableHead className="text-right min-w-[110px]">
+                          Rate ({currency})
+                        </TableHead>
                         <TableHead className="text-right min-w-[120px] pr-4">
                           Amount ({currency})
                         </TableHead>
@@ -561,7 +669,11 @@ function QuotationDetailPage() {
                   <div className="flex justify-between w-full sm:w-64 pt-2 border-t border-border/60 text-sm font-bold text-foreground">
                     <span>Grand Total:</span>
                     <span>
-                      {currency} {grandTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {currency}{" "}
+                      {grandTotal.toLocaleString(undefined, {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
                     </span>
                   </div>
                 </div>
@@ -584,6 +696,16 @@ function QuotationDetailPage() {
                   size="sm"
                   variant="contrast"
                   onClick={() => setSalesOrderModalOpen(true)}
+                  disabled={!canConvertToSalesOrder}
+                  title={
+                    canConvertToSalesOrder
+                      ? "Convert to Sales Order"
+                      : isLost
+                        ? "Lost quotations cannot be converted"
+                        : isCancelled
+                          ? "Cancelled quotations cannot be converted"
+                          : "Submit quotation before converting"
+                  }
                   className="w-full h-8 text-xs font-semibold gap-1.5"
                 >
                   <ShoppingCart className="size-3.5" />
@@ -656,6 +778,23 @@ function QuotationDetailPage() {
                     <span className="text-muted-foreground block text-[11px]">Currency</span>
                     <span className="text-foreground">{quotation.currency || "PKR"}</span>
                   </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[11px]">Exchange Rate</span>
+                    <span className="text-foreground">
+                      {quotation.conversion_rate != null
+                        ? Number(quotation.conversion_rate).toLocaleString(undefined, {
+                            maximumFractionDigits: 6,
+                          })
+                        : "—"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[11px]">Incoterm</span>
+                    <span className="text-foreground">
+                      {quotation.incoterm || "—"}
+                      {quotation.named_place ? ` — ${quotation.named_place}` : ""}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -699,6 +838,28 @@ function QuotationDetailPage() {
         description="This quotation will be permanently removed. This action cannot be undone."
         pending={deleteMutation.isPending}
         onConfirm={() => void confirmDelete()}
+      />
+
+      <ConfirmDialog
+        open={cancelTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !cancelMutation.isPending) setCancelTarget(null);
+        }}
+        title={`Cancel quotation ${cancelTarget ?? quotationId}?`}
+        description="This will cancel the submitted quotation in ERPNext. You can amend it later if needed."
+        pending={cancelMutation.isPending}
+        onConfirm={() => void confirmCancel()}
+      />
+
+      <ConfirmDialog
+        open={lostTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !declareLostMutation.isPending) setLostTarget(null);
+        }}
+        title={`Mark quotation ${lostTarget ?? quotationId} as lost?`}
+        description="This will mark the quotation as Lost in ERPNext. It will no longer be convertible to a Sales Order."
+        pending={declareLostMutation.isPending}
+        onConfirm={() => void confirmLost()}
       />
     </div>
   );

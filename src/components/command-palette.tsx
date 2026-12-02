@@ -3,7 +3,9 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   Building2,
   CalendarClock,
+  ClipboardList,
   Columns3,
+  CreditCard,
   FileText,
   LayoutDashboard,
   PhoneCall,
@@ -11,6 +13,7 @@ import {
   ShoppingCart,
   StickyNote,
   Target,
+  Truck,
   Users,
 } from "lucide-react";
 
@@ -81,6 +84,27 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
           >
             <ShoppingCart className="size-4 text-primary" />
             <span>Sales Orders</span>
+          </CommandItem>
+          <CommandItem
+            onSelect={() => handleSelect("/customer-inquiries")}
+            className="gap-2 cursor-pointer"
+          >
+            <ClipboardList className="size-4 text-primary" />
+            <span>Customer Inquiries</span>
+          </CommandItem>
+          <CommandItem
+            onSelect={() => handleSelect("/delivery-notes")}
+            className="gap-2 cursor-pointer"
+          >
+            <Truck className="size-4 text-primary" />
+            <span>Delivery Notes</span>
+          </CommandItem>
+          <CommandItem
+            onSelect={() => handleSelect("/payment-entries")}
+            className="gap-2 cursor-pointer"
+          >
+            <CreditCard className="size-4 text-primary" />
+            <span>Payment Entries</span>
           </CommandItem>
           <CommandItem
             onSelect={() => handleSelect("/organizations")}

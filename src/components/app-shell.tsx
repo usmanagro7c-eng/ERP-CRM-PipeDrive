@@ -7,7 +7,9 @@ import {
   Building2,
   CalendarClock,
   ChevronDown,
+  ClipboardList,
   Columns3,
+  CreditCard,
   Download,
   FileText,
   HelpCircle,
@@ -24,6 +26,7 @@ import {
   StickyNote,
   Sun,
   Target,
+  Truck,
   User,
   Users,
 } from "lucide-react";
@@ -57,8 +60,11 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", to: "/dashboard", icon: LayoutDashboard },
   { label: "Leads", to: "/leads", icon: Target, disabled: true },
   { label: "Deals", to: "/deals", icon: Columns3 },
+  { label: "Customer Inquiries", to: "/customer-inquiries", icon: ClipboardList },
   { label: "Quotations", to: "/quotations", icon: FileText },
   { label: "Sales Orders", to: "/sales-orders", icon: ShoppingCart },
+  { label: "Delivery Notes", to: "/delivery-notes", icon: Truck },
+  { label: "Payment Entries", to: "/payment-entries", icon: CreditCard },
   { label: "Organizations", to: "/organizations", icon: Building2 },
   { label: "Contacts", to: "/contacts", icon: Users },
   { label: "Notes", to: "/notes", icon: StickyNote },
@@ -125,7 +131,15 @@ function NavLinks({
           {
             label: "Sales",
             items: NAV_ITEMS.filter((i) =>
-              ["/leads", "/deals", "/quotations", "/sales-orders"].includes(i.to),
+              [
+                "/leads",
+                "/deals",
+                "/customer-inquiries",
+                "/quotations",
+                "/sales-orders",
+                "/delivery-notes",
+                "/payment-entries",
+              ].includes(i.to),
             ),
           },
           {

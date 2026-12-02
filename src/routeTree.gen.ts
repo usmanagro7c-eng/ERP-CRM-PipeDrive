@@ -15,10 +15,13 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as AppActivitiesRouteImport } from './routes/_app.activities'
 import { Route as AppCallsRouteImport } from './routes/_app.calls'
 import { Route as AppContactsRouteImport } from './routes/_app.contacts'
+import { Route as AppCustomerInquiriesRouteImport } from './routes/_app.customer-inquiries'
 import { Route as AppDashboardRouteImport } from './routes/_app.dashboard'
 import { Route as AppDealsRouteImport } from './routes/_app.deals'
+import { Route as AppDeliveryNotesRouteImport } from './routes/_app.delivery-notes'
 import { Route as AppLeadsRouteImport } from './routes/_app.leads'
 import { Route as AppNotesRouteImport } from './routes/_app.notes'
+import { Route as AppPaymentEntriesRouteImport } from './routes/_app.payment-entries'
 import { Route as AppQuotationsRouteImport } from './routes/_app.quotations'
 import { Route as AppSalesOrdersRouteImport } from './routes/_app.sales-orders'
 import { Route as AppSettingsRouteImport } from './routes/_app.settings'
@@ -64,6 +67,11 @@ const AppContactsRoute = AppContactsRouteImport.update({
   path: '/contacts',
   getParentRoute: () => AppRoute,
 } as any)
+const AppCustomerInquiriesRoute = AppCustomerInquiriesRouteImport.update({
+  id: '/customer-inquiries',
+  path: '/customer-inquiries',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppDashboardRoute = AppDashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
@@ -74,6 +82,11 @@ const AppDealsRoute = AppDealsRouteImport.update({
   path: '/deals',
   getParentRoute: () => AppRoute,
 } as any)
+const AppDeliveryNotesRoute = AppDeliveryNotesRouteImport.update({
+  id: '/delivery-notes',
+  path: '/delivery-notes',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppLeadsRoute = AppLeadsRouteImport.update({
   id: '/leads',
   path: '/leads',
@@ -82,6 +95,11 @@ const AppLeadsRoute = AppLeadsRouteImport.update({
 const AppNotesRoute = AppNotesRouteImport.update({
   id: '/notes',
   path: '/notes',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPaymentEntriesRoute = AppPaymentEntriesRouteImport.update({
+  id: '/payment-entries',
+  path: '/payment-entries',
   getParentRoute: () => AppRoute,
 } as any)
 const AppQuotationsRoute = AppQuotationsRouteImport.update({
@@ -167,10 +185,13 @@ export interface FileRoutesByFullPath {
   '/activities': typeof AppActivitiesRoute
   '/calls': typeof AppCallsRoute
   '/contacts': typeof AppContactsRoute
+  '/customer-inquiries': typeof AppCustomerInquiriesRoute
   '/dashboard': typeof AppDashboardRoute
   '/deals': typeof AppDealsRoute
+  '/delivery-notes': typeof AppDeliveryNotesRoute
   '/leads': typeof AppLeadsRoute
   '/notes': typeof AppNotesRoute
+  '/payment-entries': typeof AppPaymentEntriesRoute
   '/quotations': typeof AppQuotationsRoute
   '/sales-orders': typeof AppSalesOrdersRoute
   '/settings': typeof AppSettingsRoute
@@ -193,10 +214,13 @@ export interface FileRoutesByTo {
   '/activities': typeof AppActivitiesRoute
   '/calls': typeof AppCallsRoute
   '/contacts': typeof AppContactsRoute
+  '/customer-inquiries': typeof AppCustomerInquiriesRoute
   '/dashboard': typeof AppDashboardRoute
   '/deals': typeof AppDealsRoute
+  '/delivery-notes': typeof AppDeliveryNotesRoute
   '/leads': typeof AppLeadsRoute
   '/notes': typeof AppNotesRoute
+  '/payment-entries': typeof AppPaymentEntriesRoute
   '/quotations': typeof AppQuotationsRoute
   '/sales-orders': typeof AppSalesOrdersRoute
   '/settings': typeof AppSettingsRoute
@@ -221,10 +245,13 @@ export interface FileRoutesById {
   '/_app/activities': typeof AppActivitiesRoute
   '/_app/calls': typeof AppCallsRoute
   '/_app/contacts': typeof AppContactsRoute
+  '/_app/customer-inquiries': typeof AppCustomerInquiriesRoute
   '/_app/dashboard': typeof AppDashboardRoute
   '/_app/deals': typeof AppDealsRoute
+  '/_app/delivery-notes': typeof AppDeliveryNotesRoute
   '/_app/leads': typeof AppLeadsRoute
   '/_app/notes': typeof AppNotesRoute
+  '/_app/payment-entries': typeof AppPaymentEntriesRoute
   '/_app/quotations': typeof AppQuotationsRoute
   '/_app/sales-orders': typeof AppSalesOrdersRoute
   '/_app/settings': typeof AppSettingsRoute
@@ -249,10 +276,13 @@ export interface FileRouteTypes {
     | '/activities'
     | '/calls'
     | '/contacts'
+    | '/customer-inquiries'
     | '/dashboard'
     | '/deals'
+    | '/delivery-notes'
     | '/leads'
     | '/notes'
+    | '/payment-entries'
     | '/quotations'
     | '/sales-orders'
     | '/settings'
@@ -275,10 +305,13 @@ export interface FileRouteTypes {
     | '/activities'
     | '/calls'
     | '/contacts'
+    | '/customer-inquiries'
     | '/dashboard'
     | '/deals'
+    | '/delivery-notes'
     | '/leads'
     | '/notes'
+    | '/payment-entries'
     | '/quotations'
     | '/sales-orders'
     | '/settings'
@@ -302,10 +335,13 @@ export interface FileRouteTypes {
     | '/_app/activities'
     | '/_app/calls'
     | '/_app/contacts'
+    | '/_app/customer-inquiries'
     | '/_app/dashboard'
     | '/_app/deals'
+    | '/_app/delivery-notes'
     | '/_app/leads'
     | '/_app/notes'
+    | '/_app/payment-entries'
     | '/_app/quotations'
     | '/_app/sales-orders'
     | '/_app/settings'
@@ -379,6 +415,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppContactsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/customer-inquiries': {
+      id: '/_app/customer-inquiries'
+      path: '/customer-inquiries'
+      fullPath: '/customer-inquiries'
+      preLoaderRoute: typeof AppCustomerInquiriesRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/dashboard': {
       id: '/_app/dashboard'
       path: '/dashboard'
@@ -393,6 +436,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDealsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/delivery-notes': {
+      id: '/_app/delivery-notes'
+      path: '/delivery-notes'
+      fullPath: '/delivery-notes'
+      preLoaderRoute: typeof AppDeliveryNotesRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/leads': {
       id: '/_app/leads'
       path: '/leads'
@@ -405,6 +455,13 @@ declare module '@tanstack/react-router' {
       path: '/notes'
       fullPath: '/notes'
       preLoaderRoute: typeof AppNotesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/payment-entries': {
+      id: '/_app/payment-entries'
+      path: '/payment-entries'
+      fullPath: '/payment-entries'
+      preLoaderRoute: typeof AppPaymentEntriesRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/quotations': {
@@ -519,10 +576,13 @@ interface AppRouteChildren {
   AppActivitiesRoute: typeof AppActivitiesRoute
   AppCallsRoute: typeof AppCallsRoute
   AppContactsRoute: typeof AppContactsRoute
+  AppCustomerInquiriesRoute: typeof AppCustomerInquiriesRoute
   AppDashboardRoute: typeof AppDashboardRoute
   AppDealsRoute: typeof AppDealsRoute
+  AppDeliveryNotesRoute: typeof AppDeliveryNotesRoute
   AppLeadsRoute: typeof AppLeadsRoute
   AppNotesRoute: typeof AppNotesRoute
+  AppPaymentEntriesRoute: typeof AppPaymentEntriesRoute
   AppQuotationsRoute: typeof AppQuotationsRoute
   AppSalesOrdersRoute: typeof AppSalesOrdersRoute
   AppSettingsRoute: typeof AppSettingsRoute
@@ -538,10 +598,13 @@ const AppRouteChildren: AppRouteChildren = {
   AppActivitiesRoute: AppActivitiesRoute,
   AppCallsRoute: AppCallsRoute,
   AppContactsRoute: AppContactsRoute,
+  AppCustomerInquiriesRoute: AppCustomerInquiriesRoute,
   AppDashboardRoute: AppDashboardRoute,
   AppDealsRoute: AppDealsRoute,
+  AppDeliveryNotesRoute: AppDeliveryNotesRoute,
   AppLeadsRoute: AppLeadsRoute,
   AppNotesRoute: AppNotesRoute,
+  AppPaymentEntriesRoute: AppPaymentEntriesRoute,
   AppQuotationsRoute: AppQuotationsRoute,
   AppSalesOrdersRoute: AppSalesOrdersRoute,
   AppSettingsRoute: AppSettingsRoute,

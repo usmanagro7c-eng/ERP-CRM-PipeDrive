@@ -44,6 +44,47 @@ export function salesOrderDetailOptions(name: string) {
   });
 }
 
+export function companiesListOptions() {
+  return queryOptions({
+    queryKey: ["companies", "options"],
+    queryFn: () => api.listCompanies(),
+    staleTime: 30 * 60 * 1000,
+  });
+}
+
+export function employeesListOptions() {
+  return queryOptions({
+    queryKey: ["employees", "options"],
+    queryFn: () => api.listEmployees(),
+    staleTime: 15 * 60 * 1000,
+  });
+}
+
+export function paymentTermsListOptions() {
+  return queryOptions({
+    queryKey: ["payment-terms", "options"],
+    queryFn: () => api.listPaymentTerms(),
+    staleTime: 30 * 60 * 1000,
+  });
+}
+
+export function sellingPriceListsOptions() {
+  return queryOptions({
+    queryKey: ["selling-price-lists", "options"],
+    queryFn: () => api.listSellingPriceLists(),
+    staleTime: 30 * 60 * 1000,
+  });
+}
+
+export function salesOrderLinkedStatusesOptions(name: string) {
+  return queryOptions({
+    queryKey: [SALES_ORDER_QUERY_ROOT, "linked-statuses", name],
+    queryFn: () => api.getSalesOrderLinkedStatuses(name),
+    enabled: Boolean(name),
+    staleTime: 60 * 1000,
+  });
+}
+
 function useInvalidateSalesOrders() {
   const queryClient = useQueryClient();
   return () => {

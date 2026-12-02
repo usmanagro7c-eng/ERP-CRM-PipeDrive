@@ -21,6 +21,7 @@ import {
   linkTargetsFromMeta,
   parseFilters,
   referenceScopeFor,
+  sanitizeReadOnlyQuery,
   validateMethodBody,
   validateUploadForm,
 } from "@/lib/frappe-proxy";
@@ -941,6 +942,104 @@ describe("validateMethodBody", () => {
           },
         ).ok,
       ).toBe(false);
+    });
+
+    it("validates submit, run_doc_method, workflow, assign_to.add, and get_party_details", () => {
+      // submit: allows Sales Order, blocks User
+      expect(
+        validateMethodBody("api/method/frappe.client.submit", {
+          doc: JSON.stringify({ doctype: "Sales Order", name: "SO-0001" }),
+        }).ok,
+      ).toBe(true);
+      expect(
+        validateMethodBody("api/method/frappe.client.submit", {
+          doc: JSON.stringify({ doctype: "User", name: "Administrator" }),
+        }).ok,
+      ).toBe(false);
+
+      // run_doc_method: allows Quotation declare_enquiry_lost, blocks arbitrary methods/doctypes
+      expect(
+        validateMethodBody("api/method/run_doc_method", {
+          dt: "Quotation",
+          dn: "QTN-0001",
+          method: "declare_enquiry_lost",
+          args: { lost_reasons_list: [{ lost_reason: "Price" }] },
+        }).ok,
+      ).toBe(true);
+      expect(
+        validateMethodBody("api/method/run_doc_method", {
+          dt: "Quotation",
+          dn: "QTN-0001",
+          method: "delete_all",
+        }).ok,
+      ).toBe(false);
+
+      // workflow: allows Sales Order, blocks User
+      expect(
+        validateMethodBody("api/method/frappe.model.workflow.apply_workflow", {
+          doc: JSON.stringify({ doctype: "Sales Order", name: "SO-0001" }),
+          action: "Approve",
+        }).ok,
+      ).toBe(true);
+      expect(
+        validateMethodBody("api/method/frappe.model.workflow.apply_workflow", {
+          doc: JSON.stringify({ doctype: "User", name: "Admin" }),
+          action: "Approve",
+        }).ok,
+      ).toBe(false);
+
+      // assign_to.add: allows RECORD_DOCTYPES, blocks arbitrary doctypes
+      expect(
+        validateMethodBody("api/method/frappe.desk.form.assign_to.add", {
+          doctype: "Sales Order",
+          name: "SO-0001",
+          assign_to: JSON.stringify(["user@example.com"]),
+          priority: "High",
+        }).ok,
+      ).toBe(true);
+      expect(
+        validateMethodBody("api/method/frappe.desk.form.assign_to.add", {
+          doctype: "User",
+          name: "Admin",
+          assign_to: ["user@example.com"],
+        }).ok,
+      ).toBe(false);
+
+      // get_party_details: only Customer + Sales Order/Quotation
+      expect(
+        validateMethodBody("api/method/erpnext.accounts.party.get_party_details", {
+          party_type: "Customer",
+          party: "Acme Corp",
+          doctype: "Sales Order",
+        }).ok,
+      ).toBe(true);
+      expect(
+        validateMethodBody("api/method/erpnext.accounts.party.get_party_details", {
+          party_type: "Supplier",
+          party: "Acme",
+          doctype: "Purchase Order",
+        }).ok,
+      ).toBe(false);
+    });
+  });
+
+  describe("sanitizeReadOnlyQuery", () => {
+    it("strips wildcard and sensitive fields from read-only ERPNext queries", () => {
+      const q1 = new URLSearchParams(
+        sanitizeReadOnlyQuery(
+          new URLSearchParams({ fields: '["*","password","email_id"]' }),
+          "Email Account",
+        ),
+      );
+      expect(q1.get("fields")).toBe('["email_id"]');
+
+      const q2 = new URLSearchParams(
+        sanitizeReadOnlyQuery(
+          new URLSearchParams({ fields: '["name","employee_name","ctc","bank_ac_no"]' }),
+          "Employee",
+        ),
+      );
+      expect(q2.get("fields")).toBe('["name","employee_name"]');
     });
   });
 });

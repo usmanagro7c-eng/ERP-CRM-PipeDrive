@@ -20,6 +20,10 @@ export const TASK_DOCTYPE = "CRM Task";
 export const CONTACT_DOCTYPE = "Contact";
 export const QUOTATION_DOCTYPE = "Quotation";
 export const SALES_ORDER_DOCTYPE = "Sales Order";
+export const CUSTOMER_INQUIRY_DOCTYPE = "Customer Inquiry";
+export const DELIVERY_NOTE_DOCTYPE = "Delivery Note";
+export const PAYMENT_ENTRY_DOCTYPE = "Payment Entry";
+export const PAYMENT_ROUTING_DOCTYPE = "Payment Routing";
 export const ITEM_DOCTYPE = "Item";
 export const NOTE_DOCTYPE = "Note";
 export const CALL_LOG_DOCTYPE = "CRM Call Log";
@@ -38,6 +42,10 @@ export const MAIN_DOCTYPES = new Set([
   CONTACT_DOCTYPE,
   QUOTATION_DOCTYPE,
   SALES_ORDER_DOCTYPE,
+  CUSTOMER_INQUIRY_DOCTYPE,
+  DELIVERY_NOTE_DOCTYPE,
+  PAYMENT_ENTRY_DOCTYPE,
+  PAYMENT_ROUTING_DOCTYPE,
   ITEM_DOCTYPE,
   NOTE_DOCTYPE,
   CALL_LOG_DOCTYPE,
@@ -52,6 +60,10 @@ export const MAIN_DOCTYPES = new Set([
 export const ERPNEXT_DOCTYPES = new Set([
   QUOTATION_DOCTYPE,
   SALES_ORDER_DOCTYPE,
+  CUSTOMER_INQUIRY_DOCTYPE,
+  DELIVERY_NOTE_DOCTYPE,
+  PAYMENT_ENTRY_DOCTYPE,
+  PAYMENT_ROUTING_DOCTYPE,
   ITEM_DOCTYPE,
   CUSTOMER_DOCTYPE,
   "Item Group",
@@ -77,13 +89,27 @@ export const ERPNEXT_DOCTYPES = new Set([
   "Address",
   "Email Account",
   "User Group",
+  "Customer Inquiry",
+  "Customer Inquiry Item",
+  "Payment Entry",
+  "Payment Routing",
+  "Indent Payment Term",
+  "Brand",
+  "Warehouse",
+  "Supplier",
+  "Driver",
+  "Package Type",
+  "Transporter List",
+  "Mode of Payment",
+  "Bank Account",
 ]);
 
 export const READ_ONLY_RESOURCES = new Set([
   "Employee",
   "Payment Term",
   "Item Price",
-  "Delivery Note",
+  "Item Group",
+  "UOM",
   "Sales Invoice",
   "Workflow",
   "Workflow State",
@@ -91,6 +117,16 @@ export const READ_ONLY_RESOURCES = new Set([
   "Address",
   "Email Account",
   "User Group",
+  "Indent Payment Term",
+  "Brand",
+  "Warehouse",
+  "Supplier",
+  "Driver",
+  "Package Type",
+  "Transporter List",
+  "Mode of Payment",
+  "Bank Account",
+  "Sales Taxes and Charges Template",
 ]);
 
 export const DEFAULT_LINK_TARGETS = new Set([
@@ -141,6 +177,18 @@ export const DEFAULT_LINK_TARGETS = new Set([
   "Currency Exchange",
   "Email Account",
   "User Group",
+  "Customer Inquiry",
+  "Payment Entry",
+  "Payment Routing",
+  "Indent Payment Term",
+  "Brand",
+  "Warehouse",
+  "Supplier",
+  "Driver",
+  "Package Type",
+  "Transporter List",
+  "Mode of Payment",
+  "Bank Account",
 ]);
 
 /**
@@ -179,6 +227,10 @@ export const RECORD_DOCTYPES = new Set([
   CONTACT_DOCTYPE,
   QUOTATION_DOCTYPE,
   SALES_ORDER_DOCTYPE,
+  CUSTOMER_INQUIRY_DOCTYPE,
+  DELIVERY_NOTE_DOCTYPE,
+  PAYMENT_ENTRY_DOCTYPE,
+  PAYMENT_ROUTING_DOCTYPE,
 ]);
 
 /** Alias of RECORD_DOCTYPES. */
@@ -267,7 +319,7 @@ export function hasUnsafeSegments(path: string): boolean {
 }
 
 const MAIN_RESOURCE =
-  /^api\/resource\/(CRM Organization|CRM Deal|CRM Lead|CRM Task|Contact|Quotation|Sales Order|Item|Note|CRM Note|CRM Call Log|File|Comment|Communication|CRM Products|CRM Lead Status|CRM Deal Status|CRM Notification Settings)(?:\/([^/]+))?$/;
+  /^api\/resource\/(CRM Organization|CRM Deal|CRM Lead|CRM Task|Contact|Quotation|Sales Order|Customer Inquiry|Delivery Note|Payment Entry|Payment Routing|Item|Note|CRM Note|CRM Call Log|File|Comment|Communication|CRM Products|CRM Lead Status|CRM Deal Status|CRM Notification Settings)(?:\/([^/]+))?$/;
 const ANY_RESOURCE_LIST = /^api\/resource\/([^/]+)$/;
 const RESOURCE_DOCTYPE = /^api\/resource\/([^/]+)(?:\/[^/]*)?$/;
 
@@ -338,6 +390,7 @@ export function classifyRequest(
       path === "api/method/frappe.model.workflow.apply_workflow" ||
       path === "api/method/frappe.desk.form.assign_to.add" ||
       path === "api/method/erpnext.accounts.party.get_party_details" ||
+      path === "api/method/erpnext.accounts.doctype.payment_entry.payment_entry.get_payment_details" ||
       path === "api/method/run_doc_method" ||
       path === "api/method/frappe.handler.run_doc_method" ||
       path === "api/method/frappe.desk.form.utils.add_comment" ||
@@ -357,7 +410,7 @@ export function classifyRequest(
       return { kind: "org-write" };
     }
     if (
-      /^api\/resource\/(CRM Organization|CRM Deal|CRM Lead|CRM Task|Contact|Quotation|Sales Order|Item|Customer|Note|CRM Note|CRM Call Log|File|Comment|Communication|CRM Products|CRM Lead Status|CRM Deal Status|CRM Territory|CRM Notification Settings)\/?$/.test(
+      /^api\/resource\/(CRM Organization|CRM Deal|CRM Lead|CRM Task|Contact|Quotation|Sales Order|Customer Inquiry|Delivery Note|Payment Entry|Payment Routing|Item|Customer|Note|CRM Note|CRM Call Log|File|Comment|Communication|CRM Products|CRM Lead Status|CRM Deal Status|CRM Territory|CRM Notification Settings)\/?$/.test(
         path,
       )
     )
@@ -420,7 +473,15 @@ export function linkTargetsFromMeta(meta: unknown): Set<string> {
 }
 
 const SAFE_LINK_FIELDS: Record<string, ReadonlySet<string>> = {
-  Company: new Set(["name", "default_currency", "default_warehouse"]),
+  Company: new Set([
+    "name",
+    "default_currency",
+    "default_warehouse",
+    "default_cash_account",
+    "default_bank_account",
+    "default_receivable_account",
+    "default_payable_account",
+  ]),
   Customer: new Set(["name", "customer_name"]),
 };
 
@@ -675,6 +736,7 @@ export const VALIDATED_METHODS = new Set([
   "api/method/frappe.model.workflow.apply_workflow",
   "api/method/frappe.desk.form.assign_to.add",
   "api/method/erpnext.accounts.party.get_party_details",
+  "api/method/erpnext.accounts.doctype.payment_entry.payment_entry.get_payment_details",
   "api/method/frappe.desk.form.utils.add_comment",
   "api/method/frappe.core.doctype.communication.email.make",
   "api/method/custom_crm_sync.api.notify.get_notification_settings",
@@ -708,9 +770,43 @@ export const SAFE_READ_ONLY_FIELDS: Record<string, ReadonlySet<string>> = {
     "selling",
   ]),
   "Delivery Note": new Set(["name", "status", "docstatus"]),
-  "Sales Invoice": new Set(["name", "status", "docstatus"]),
+  "Sales Invoice": new Set([
+    "name",
+    "status",
+    "docstatus",
+    "customer",
+    "company",
+    "posting_date",
+    "outstanding_amount",
+    "grand_total",
+    "currency",
+  ]),
   Workflow: new Set(["name", "document_type", "workflow_state_field", "is_active"]),
   "Workflow State": new Set(["name", "style"]),
+  "Indent Payment Term": new Set(["name"]),
+  Brand: new Set(["name"]),
+  UOM: new Set(["name"]),
+  "Item Group": new Set(["name", "parent_item_group"]),
+  Warehouse: new Set(["name", "company", "is_group", "disabled"]),
+  Supplier: new Set(["name", "supplier_name", "disabled"]),
+  Driver: new Set(["name"]),
+  "Package Type": new Set(["name", "package_name"]),
+  "Transporter List": new Set(["name", "transporter_name", "from_location"]),
+  "Mode of Payment": new Set(["name", "type", "enabled"]),
+  "Bank Account": new Set([
+    "name",
+    "account_name",
+    "bank_account_no",
+    "iban",
+    "party_type",
+    "party",
+    "is_company_account",
+    "company",
+    "account",
+    "is_default",
+    "disabled",
+  ]),
+  "Sales Taxes and Charges Template": new Set(["name", "title", "disabled"]),
   "Currency Exchange": new Set(["name", "from_currency", "to_currency", "exchange_rate", "date"]),
   Address: new Set([
     "name",
@@ -768,6 +864,15 @@ export function sanitizeReadOnlyQuery(
  * caller sends is dropped, so a request can never reach a Frappe method with
  * extra, unvetted arguments.
  */
+const ERP_TRANSACTION_DOCTYPES = new Set([
+  QUOTATION_DOCTYPE,
+  SALES_ORDER_DOCTYPE,
+  CUSTOMER_INQUIRY_DOCTYPE,
+  DELIVERY_NOTE_DOCTYPE,
+  PAYMENT_ENTRY_DOCTYPE,
+  PAYMENT_ROUTING_DOCTYPE,
+]);
+
 export function validateMethodBody(path: string, body: unknown): MethodBodyResult {
   if (!isPlainObject(body)) {
     return { ok: false, reason: "Request body must be a JSON object" };
@@ -806,10 +911,10 @@ export function validateMethodBody(path: string, body: unknown): MethodBodyResul
     case "api/method/frappe.client.cancel": {
       const doctype = body["doctype"];
       const name = body["name"];
-      if (doctype !== QUOTATION_DOCTYPE && doctype !== SALES_ORDER_DOCTYPE) {
+      if (typeof doctype !== "string" || !ERP_TRANSACTION_DOCTYPES.has(doctype)) {
         return {
           ok: false,
-          reason: "cancel is only allowed for Quotation and Sales Order",
+          reason: "cancel is only allowed for ERP transaction DocTypes",
         };
       }
       if (!isPlausibleDocName(name)) {
@@ -833,10 +938,10 @@ export function validateMethodBody(path: string, body: unknown): MethodBodyResul
       }
       const doctype = docObj["doctype"];
       const name = docObj["name"];
-      if (doctype !== QUOTATION_DOCTYPE && doctype !== SALES_ORDER_DOCTYPE) {
+      if (typeof doctype !== "string" || !ERP_TRANSACTION_DOCTYPES.has(doctype)) {
         return {
           ok: false,
-          reason: "submit is only allowed for Quotation and Sales Order",
+          reason: "submit is only allowed for ERP transaction DocTypes",
         };
       }
       if (!isPlausibleDocName(name)) {
@@ -905,10 +1010,10 @@ export function validateMethodBody(path: string, body: unknown): MethodBodyResul
         return { ok: false, reason: "get_transitions: doc must be an object" };
       }
       const doctype = docObj["doctype"];
-      if (doctype !== QUOTATION_DOCTYPE && doctype !== SALES_ORDER_DOCTYPE) {
+      if (typeof doctype !== "string" || !ERP_TRANSACTION_DOCTYPES.has(doctype)) {
         return {
           ok: false,
-          reason: "get_transitions is only allowed for Quotation and Sales Order",
+          reason: "get_transitions is only allowed for ERP transaction DocTypes",
         };
       }
       return {
@@ -936,10 +1041,10 @@ export function validateMethodBody(path: string, body: unknown): MethodBodyResul
       }
       const doctype = docObj["doctype"];
       const name = docObj["name"];
-      if (doctype !== QUOTATION_DOCTYPE && doctype !== SALES_ORDER_DOCTYPE) {
+      if (typeof doctype !== "string" || !ERP_TRANSACTION_DOCTYPES.has(doctype)) {
         return {
           ok: false,
-          reason: "apply_workflow is only allowed for Quotation and Sales Order",
+          reason: "apply_workflow is only allowed for ERP transaction DocTypes",
         };
       }
       if (!isPlausibleDocName(name)) {
@@ -1024,6 +1129,34 @@ export function validateMethodBody(path: string, body: unknown): MethodBodyResul
           party_type: "Customer",
           party: (party as string).trim(),
           doctype,
+        },
+      };
+    }
+
+    case "api/method/erpnext.accounts.doctype.payment_entry.payment_entry.get_payment_details": {
+      const company = body["company"];
+      const partyType = body["party_type"];
+      const party = body["party"];
+      const dt = body["dt"];
+      const dn = body["dn"];
+      if (!isPlausibleDocName(company) || !isPlausibleDocName(party) || !isPlausibleDocName(dn)) {
+        return { ok: false, reason: "get_payment_details: invalid arguments" };
+      }
+      if (partyType !== "Customer" && partyType !== "Supplier") {
+        return { ok: false, reason: "get_payment_details: invalid party_type" };
+      }
+      if (dt !== "Sales Invoice" && dt !== "Sales Order") {
+        return { ok: false, reason: "get_payment_details: invalid reference doctype" };
+      }
+      return {
+        ok: true,
+        body: {
+          company: (company as string).trim(),
+          party_type: partyType,
+          party: (party as string).trim(),
+          dt,
+          dn: (dn as string).trim(),
+          ...(typeof body["payment_type"] === "string" ? { payment_type: body["payment_type"] } : {}),
         },
       };
     }

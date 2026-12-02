@@ -1591,15 +1591,15 @@ export async function createSalesOrder(values: Record<string, unknown>): Promise
 }
 
 export async function submitSalesOrder(name: string): Promise<SalesOrder> {
-  const payload = await proxyRequest(
-    `api/resource/${SALES_ORDER_DOCTYPE}/${encodeURIComponent(name)}`,
-    {
-      method: "PUT",
-      body: { docstatus: 1 },
+  const doc = await getSalesOrder(name);
+  const payload = await proxyRequest("api/method/frappe.client.submit", {
+    method: "POST",
+    body: {
+      doc: JSON.stringify({ ...doc, doctype: SALES_ORDER_DOCTYPE }),
     },
-  );
-  const data = unwrapResourceData<unknown>(payload);
-  return (data ?? {}) as SalesOrder;
+  });
+  const data = message(payload) ?? unwrapResourceData<unknown>(payload);
+  return (data ?? doc ?? {}) as SalesOrder;
 }
 
 export async function updateSalesOrder(

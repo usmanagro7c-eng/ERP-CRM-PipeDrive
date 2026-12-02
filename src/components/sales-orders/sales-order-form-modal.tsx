@@ -581,6 +581,18 @@ export function SalesOrderFormModal({
     }
   }
 
+  function handleCompanyChange(nextCompany: string) {
+    setCompany(nextCompany);
+    const nextCompObj = companies.find((c) => c.name === nextCompany);
+    const nextCurrency = nextCompObj?.default_currency;
+    if (nextCurrency) {
+      const matching = priceLists.filter((p) => p.currency === nextCurrency);
+      if (matching.length > 0 && !matching.some((p) => p.name === priceList)) {
+        setPriceList(matching[0]!.name);
+      }
+    }
+  }
+
   async function handleRowUomChange(rowIdx: number, newUom: string) {
     const row = rows[rowIdx];
     setRows((curr) => curr.map((r, idx) => (idx === rowIdx ? { ...r, uom: newUom } : r)));
@@ -940,7 +952,7 @@ export function SalesOrderFormModal({
 
                 <div className="space-y-1.5 sm:col-span-2">
                   <Label className="text-xs font-normal text-muted-foreground">Company</Label>
-                  <Select value={company} onValueChange={setCompany} disabled={readOnly}>
+                  <Select value={company} onValueChange={handleCompanyChange} disabled={readOnly}>
                     <SelectTrigger className="h-8 text-xs bg-muted/30 border-muted-foreground/20 cursor-pointer">
                       <SelectValue placeholder="Select company..." />
                     </SelectTrigger>

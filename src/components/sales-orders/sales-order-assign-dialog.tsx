@@ -126,6 +126,44 @@ export function SalesOrderAssignDialog({
         toast.error("One or more selected users are already assigned to this Sales Order");
         return;
       }
+
+      if (files.length > 0) {
+        try {
+          const [orderFiles, sender] = await Promise.all([
+            api.getSalesOrderAttachments(orderName),
+            api.getDefaultOutgoingEmailSender(),
+          ]);
+          const recipients = selectedAssignees
+            .map((userName) => {
+              const u = users.find((usr) => usr.name === userName);
+              const email = u?.email?.trim() || (userName.includes("@") ? userName.trim() : "");
+              return email;
+            })
+            .filter(Boolean);
+          const attachmentNames = orderFiles.map((f) => f.name).filter(Boolean);
+          if (recipients.length > 0 && attachmentNames.length > 0) {
+            await api.emailSalesOrderAssignment({
+              name: orderName,
+              sender,
+              recipients,
+              attachmentNames,
+              description: description.trim(),
+            });
+            toast.success(`Sales Order ${orderName} assigned & attachment email queued`);
+            onOpenChange(false);
+            return;
+          }
+        } catch (emailErr) {
+          toast.warning(
+            `Assigned, but attachment email could not be sent: ${
+              emailErr instanceof Error ? emailErr.message : "Email not configured"
+            }`,
+          );
+          onOpenChange(false);
+          return;
+        }
+      }
+
       toast.success(`Sales Order ${orderName} assigned`);
       onOpenChange(false);
     } catch (err) {

@@ -1093,17 +1093,30 @@ export function validateMethodBody(path: string, body: unknown): MethodBodyResul
       ) {
         return { ok: false, reason: "email.make: invalid content" };
       }
+      const sanitizedBody: Record<string, unknown> = {
+        doctype,
+        name: (name as string).trim(),
+        recipients: recipients.trim(),
+        subject,
+        content,
+        send_email: 1,
+        now: 1,
+      };
+      if (typeof body["sender"] === "string" && body["sender"].trim().length <= 140) {
+        sanitizedBody["sender"] = body["sender"].trim();
+      }
+      if (Array.isArray(body["attachments"])) {
+        const validAttachments = body["attachments"]
+          .filter((a): a is string => isPlausibleDocName(a))
+          .slice(0, 20)
+          .map((a) => a.trim());
+        if (validAttachments.length > 0) {
+          sanitizedBody["attachments"] = validAttachments;
+        }
+      }
       return {
         ok: true,
-        body: {
-          doctype,
-          name: (name as string).trim(),
-          recipients: recipients.trim(),
-          subject,
-          content,
-          send_email: 1,
-          now: 1,
-        },
+        body: sanitizedBody,
       };
     }
 

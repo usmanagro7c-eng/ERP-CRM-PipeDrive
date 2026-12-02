@@ -2161,6 +2161,90 @@ export async function assignSalesOrder(
   return (payload as Record<string, unknown>) ?? {};
 }
 
+export async function getSalesOrderAttachments(
+  name: string,
+): Promise<Array<{ name: string; file_name?: string }>> {
+  try {
+    const query = new URLSearchParams({
+      fields: JSON.stringify(["name", "file_name"]),
+      filters: JSON.stringify([
+        ["attached_to_doctype", "=", SALES_ORDER_DOCTYPE],
+        ["attached_to_name", "=", name],
+      ]),
+      limit_page_length: "100",
+    });
+    const payload = await proxyRequest(`api/resource/File?${query}`);
+    const data = unwrapResourceData<Array<{ name: string; file_name?: string }>>(payload);
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function getDefaultOutgoingEmailSender(): Promise<string> {
+  const query = new URLSearchParams({
+    fields: JSON.stringify(["name", "email_id", "enable_outgoing", "default_outgoing"]),
+    filters: JSON.stringify([
+      ["enable_outgoing", "=", 1],
+      ["default_outgoing", "=", 1],
+    ]),
+    limit_page_length: "10",
+  });
+  const payload = await proxyRequest(`api/resource/Email Account?${query}`);
+  const accounts = unwrapResourceData<Array<{ email_id?: string }>>(payload) ?? [];
+  const senders = [
+    ...new Set(
+      accounts
+        .map((a) => a.email_id?.trim())
+        .filter((e): e is string => Boolean(e)),
+    ),
+  ];
+  if (senders.length !== 1) {
+    throw new Error(
+      senders.length
+        ? "ERPNext has more than one default outgoing email sender."
+        : "ERPNext has no enabled default outgoing email sender.",
+    );
+  }
+  return senders[0]!;
+}
+
+export async function emailSalesOrderAssignment(args: {
+  name: string;
+  sender: string;
+  recipients: string[];
+  attachmentNames: string[];
+  description: string;
+}): Promise<void> {
+  const escapeHtml = (value: string) =>
+    value.replace(
+      /[&<>"']/g,
+      (ch) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[ch] ?? ch,
+    );
+
+  await proxyRequest("api/method/frappe.core.doctype.communication.email.make", {
+    method: "POST",
+    body: {
+      doctype: SALES_ORDER_DOCTYPE,
+      name: args.name,
+      sender: args.sender,
+      recipients: args.recipients.join(", "),
+      subject: `Sales Order ${args.name} assigned to you`,
+      content: args.description
+        ? `<p>${escapeHtml(args.description)}</p><p>Sales Order: ${escapeHtml(args.name)}</p>`
+        : `<p>Sales Order ${escapeHtml(args.name)} has been assigned to you.</p>`,
+      attachments: args.attachmentNames,
+    },
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Comments API
 // ---------------------------------------------------------------------------

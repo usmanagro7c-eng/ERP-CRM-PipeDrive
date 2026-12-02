@@ -1020,6 +1020,22 @@ describe("validateMethodBody", () => {
           doctype: "Purchase Order",
         }).ok,
       ).toBe(false);
+
+      // email.make: forwards sanitized attachments and sender
+      const emailRes = validateMethodBody("api/method/frappe.core.doctype.communication.email.make", {
+        doctype: "Sales Order",
+        name: "SO-0001",
+        recipients: "a@example.com, b@example.com",
+        sender: "noreply@example.com",
+        subject: "Sales Order SO-0001 assigned to you",
+        content: "<p>Assigned</p>",
+        attachments: ["FILE-001", "../bad"],
+      });
+      expect(emailRes.ok).toBe(true);
+      if (emailRes.ok) {
+        expect(emailRes.body["sender"]).toBe("noreply@example.com");
+        expect(emailRes.body["attachments"]).toEqual(["FILE-001"]);
+      }
     });
   });
 

@@ -179,6 +179,15 @@ async function forward(request: Request): Promise<Response> {
           bodyDocType = (parsed as Record<string, unknown>)["doctype"] as string;
         } else if (parsed && typeof (parsed as Record<string, unknown>)["dt"] === "string") {
           bodyDocType = (parsed as Record<string, unknown>)["dt"] as string;
+        } else if (parsed && (parsed as Record<string, unknown>)["doc"]) {
+          const rawDoc = (parsed as Record<string, unknown>)["doc"];
+          const docObj =
+            typeof rawDoc === "string"
+              ? (JSON.parse(rawDoc) as Record<string, unknown>)
+              : (rawDoc as Record<string, unknown>);
+          if (docObj && typeof docObj["doctype"] === "string") {
+            bodyDocType = docObj["doctype"];
+          }
         }
       } catch {
         // ignore JSON parse error here

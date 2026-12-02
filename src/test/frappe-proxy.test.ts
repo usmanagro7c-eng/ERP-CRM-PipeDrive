@@ -293,6 +293,32 @@ describe("isErpNextRequest", () => {
     expect(isErpNextRequest("api/resource/Company")).toBe(true);
     expect(isErpNextRequest("api/resource/Currency")).toBe(true);
     expect(isErpNextRequest("api/resource/Incoterm")).toBe(true);
+    expect(isErpNextRequest("api/resource/Employee")).toBe(true);
+    expect(isErpNextRequest("api/resource/Payment Term")).toBe(true);
+    expect(isErpNextRequest("api/resource/Item Price")).toBe(true);
+    expect(isErpNextRequest("api/resource/Delivery Note")).toBe(true);
+    expect(isErpNextRequest("api/resource/Sales Invoice")).toBe(true);
+    expect(isErpNextRequest("api/resource/Address")).toBe(true);
+  });
+
+  it("allows read-only GET on Sales Order supporting DocTypes and blocks writes", () => {
+    for (const dt of ["Employee", "Payment Term", "Item Price", "Delivery Note", "Sales Invoice", "Address"]) {
+      expect(classifyRequest("GET", `api/resource/${dt}`, none)?.kind).toBe("org-read");
+      expect(classifyRequest("POST", `api/resource/${dt}`, none)).toBeNull();
+      expect(classifyRequest("PUT", `api/resource/${dt}/TEST-1`, none)).toBeNull();
+      expect(classifyRequest("DELETE", `api/resource/${dt}/TEST-1`, none)).toBeNull();
+    }
+    expect(classifyRequest("GET", "api/resource/Customer/Acme", none)?.kind).toBe("org-read");
+    expect(classifyRequest("POST", "api/method/frappe.client.submit", none)?.kind).toBe("org-write");
+    expect(classifyRequest("POST", "api/method/frappe.model.workflow.get_transitions", none)?.kind).toBe("org-write");
+    expect(classifyRequest("POST", "api/method/frappe.model.workflow.apply_workflow", none)?.kind).toBe("org-write");
+    expect(classifyRequest("POST", "api/method/frappe.desk.form.assign_to.add", none)?.kind).toBe("org-write");
+    expect(
+      classifyRequest("POST", "api/method/erpnext.accounts.party.get_party_details", none)?.kind,
+    ).toBe("org-write");
+    expect(
+      isErpNextRequest("api/method/erpnext.accounts.party.get_party_details"),
+    ).toBe(true);
   });
 
   it("routes CRM entities to CRM Backend (not ERP Backend)", () => {

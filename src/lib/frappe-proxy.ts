@@ -66,6 +66,31 @@ export const ERPNEXT_DOCTYPES = new Set([
   "Currency",
   "Incoterm",
   "Quotation Lost Reason",
+  "Employee",
+  "Payment Term",
+  "Item Price",
+  "Delivery Note",
+  "Sales Invoice",
+  "Workflow",
+  "Workflow State",
+  "Currency Exchange",
+  "Address",
+  "Email Account",
+  "User Group",
+]);
+
+export const READ_ONLY_RESOURCES = new Set([
+  "Employee",
+  "Payment Term",
+  "Item Price",
+  "Delivery Note",
+  "Sales Invoice",
+  "Workflow",
+  "Workflow State",
+  "Currency Exchange",
+  "Address",
+  "Email Account",
+  "User Group",
 ]);
 
 export const DEFAULT_LINK_TARGETS = new Set([
@@ -106,6 +131,16 @@ export const DEFAULT_LINK_TARGETS = new Set([
   "CRM Products",
   "Incoterm",
   "Quotation Lost Reason",
+  "Employee",
+  "Payment Term",
+  "Item Price",
+  "Delivery Note",
+  "Sales Invoice",
+  "Workflow",
+  "Workflow State",
+  "Currency Exchange",
+  "Email Account",
+  "User Group",
 ]);
 
 /**
@@ -263,15 +298,28 @@ export function classifyRequest(
       }
       return { kind: "org-read" };
     }
+    const readOnlyDt = doctypeFromResourcePath(path);
+    if (readOnlyDt && READ_ONLY_RESOURCES.has(readOnlyDt)) {
+      return { kind: "org-read" };
+    }
+    // Allow single-document Customer GET (e.g. for tax_id / addresses), while list remains link-read
+    if (/^api\/resource\/Customer\/[^/]+$/.test(path)) {
+      return { kind: "org-read" };
+    }
     if (path === "api/method/frappe.desk.form.load.getdoctype") {
       const dt = searchParams.get("doctype") ?? "";
-      return MAIN_DOCTYPES.has(dt) ? { kind: "meta" } : null;
+      return MAIN_DOCTYPES.has(dt) || READ_ONLY_RESOURCES.has(dt) || dt === "Customer" || dt === "Dynamic Link"
+        ? { kind: "meta" }
+        : null;
     }
     if (path === "api/method/frappe.client.get_count") {
       const dt = searchParams.get("doctype") ?? "";
       return MAIN_DOCTYPES.has(dt) ? { kind: "count" } : null;
     }
     if (path === "api/method/erpnext.setup.utils.get_exchange_rate") {
+      return { kind: "org-read" };
+    }
+    if (path === "api/method/erpnext.accounts.party.get_party_details") {
       return { kind: "org-read" };
     }
     const list = ANY_RESOURCE_LIST.exec(path);
@@ -285,6 +333,11 @@ export function classifyRequest(
     if (
       path === "api/method/frappe.client.set_value" ||
       path === "api/method/frappe.client.cancel" ||
+      path === "api/method/frappe.client.submit" ||
+      path === "api/method/frappe.model.workflow.get_transitions" ||
+      path === "api/method/frappe.model.workflow.apply_workflow" ||
+      path === "api/method/frappe.desk.form.assign_to.add" ||
+      path === "api/method/erpnext.accounts.party.get_party_details" ||
       path === "api/method/run_doc_method" ||
       path === "api/method/frappe.handler.run_doc_method" ||
       path === "api/method/frappe.desk.form.utils.add_comment" ||
@@ -367,7 +420,7 @@ export function linkTargetsFromMeta(meta: unknown): Set<string> {
 }
 
 const SAFE_LINK_FIELDS: Record<string, ReadonlySet<string>> = {
-  Company: new Set(["name", "default_currency"]),
+  Company: new Set(["name", "default_currency", "default_warehouse"]),
   Customer: new Set(["name", "customer_name"]),
 };
 

@@ -303,11 +303,16 @@ describe("isErpNextRequest", () => {
   });
 
   it("allows read-only GET on Sales Order supporting DocTypes and blocks writes", () => {
-    for (const dt of ["Employee", "Payment Term", "Item Price", "Delivery Note", "Sales Invoice", "Address"]) {
+    for (const dt of ["Employee", "Payment Term", "Item Price", "Sales Invoice", "Address", "Warehouse", "Bank Account", "Mode of Payment"]) {
       expect(classifyRequest("GET", `api/resource/${dt}`, none)?.kind).toBe("org-read");
       expect(classifyRequest("POST", `api/resource/${dt}`, none)).toBeNull();
       expect(classifyRequest("PUT", `api/resource/${dt}/TEST-1`, none)).toBeNull();
       expect(classifyRequest("DELETE", `api/resource/${dt}/TEST-1`, none)).toBeNull();
+    }
+    for (const dt of ["Customer Inquiry", "Delivery Note", "Payment Entry", "Payment Routing"]) {
+      expect(classifyRequest("GET", `api/resource/${dt}`, none)?.kind).toBe("org-read");
+      expect(classifyRequest("POST", `api/resource/${dt}`, none)?.kind).toBe("org-write");
+      expect(isErpNextRequest(`api/resource/${dt}`)).toBe(true);
     }
     expect(classifyRequest("GET", "api/resource/Customer/Acme", none)?.kind).toBe("org-read");
     expect(classifyRequest("POST", "api/method/frappe.client.submit", none)?.kind).toBe("org-write");

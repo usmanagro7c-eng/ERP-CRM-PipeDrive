@@ -204,7 +204,7 @@ export function useCreateSalesOrderFromQuotation() {
       const itemsList = Array.isArray(order.items) ? order.items : (variables.quotation.items || []);
       const cur = order.currency || variables.quotation.currency || "PKR";
       const itemsText = itemsList.length > 0
-        ? itemsList.map((it: any) => `${it.item_code || it.item_name} (x${it.qty || 1} @ ${cur} ${Number(it.rate || 0).toLocaleString()})`).join("; ")
+        ? itemsList.map((it) => `${it.item_code || it.item_name} (x${it.qty || 1} @ ${cur} ${Number(it.rate || 0).toLocaleString()})`).join("; ")
         : "";
 
       void notifyEntityChange({

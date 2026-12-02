@@ -38,7 +38,7 @@ export function PwaInstallPrompt() {
     const userAgent = window.navigator.userAgent.toLowerCase();
     const isAppleMobile =
       /iphone|ipad|ipod/.test(userAgent) &&
-      !Boolean((window as unknown as { MSStream?: unknown }).MSStream);
+      !(window as unknown as { MSStream?: unknown }).MSStream;
     setIsIos(isAppleMobile);
 
     // Capture Android / Chrome PWA install trigger

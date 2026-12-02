@@ -232,7 +232,7 @@ export function useSaveDeal() {
             if (k === "products" && Array.isArray(v)) {
               fieldSummaries.push(`Products (${v.length} line item${v.length === 1 ? "" : "s"})`);
               changedDetails["Products"] = v.length > 0
-                ? v.map((p: any) => `${p.product_code || p.item || p.product_name || "Item"} (Qty: ${p.qty || 1}, Rate: ${p.rate || 0})`).join("; ")
+                ? v.map((p: Record<string, unknown>) => `${p["product_code"] || p["item"] || p["product_name"] || "Item"} (Qty: ${p["qty"] || 1}, Rate: ${p["rate"] || 0})`).join("; ")
                 : "None";
             } else if (k === "deal_value" || k === "annual_revenue") {
               const label = k === "deal_value" ? "Deal Value" : "Annual Revenue";

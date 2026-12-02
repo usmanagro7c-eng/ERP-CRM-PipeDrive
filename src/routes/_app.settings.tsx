@@ -213,7 +213,9 @@ function SettingsPage() {
     try {
       setCompactMode(window.localStorage.getItem("agrocrm.compact_mode") === "true");
       setAnimationsEnabled(window.localStorage.getItem("agrocrm.animations") !== "false");
-    } catch {}
+    } catch {
+      // storage unavailable
+    }
   }, []);
 
   const handleThemeChange = (mode: Theme) => {
@@ -226,7 +228,9 @@ function SettingsPage() {
     setCompactMode(checked);
     try {
       window.localStorage.setItem("agrocrm.compact_mode", String(checked));
-    } catch {}
+    } catch {
+      // storage unavailable
+    }
     toast.success(checked ? "Compact density enabled" : "Standard density enabled");
   };
 
@@ -234,7 +238,9 @@ function SettingsPage() {
     setAnimationsEnabled(checked);
     try {
       window.localStorage.setItem("agrocrm.animations", String(checked));
-    } catch {}
+    } catch {
+      // storage unavailable
+    }
     toast.success(checked ? "Animations enabled" : "Reduced animations mode enabled");
   };
 
@@ -367,7 +373,11 @@ function SettingsPage() {
         )}
 
         {/* Navigation Tabs */}
-        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="w-full">
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => setActiveTab(v as "notifications" | "appearance" | "account")}
+          className="w-full"
+        >
           <TabsList
             className="grid w-full sm:max-w-md h-10 sm:h-9 bg-muted/50 p-1 rounded-lg grid-cols-3"
           >

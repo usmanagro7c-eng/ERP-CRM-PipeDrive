@@ -1148,7 +1148,7 @@ export function validateMethodBody(path: string, body: unknown): MethodBodyResul
       }
 
       if ("enabled" in input) {
-        sanitized["enabled"] = Boolean(input["enabled"]) ? 1 : 0;
+        sanitized["enabled"] = input["enabled"] ? 1 : 0;
       }
 
       if (typeof input["email"] === "string" && input["email"].length <= MAX_EXTRA_EMAILS_LENGTH) {
@@ -1205,12 +1205,12 @@ export function validateMethodBody(path: string, body: unknown): MethodBodyResul
 
       for (const key of NOTIFICATION_EVENT_KEYS) {
         if (key in input) {
-          sanitized[key] = Boolean(input[key]) ? 1 : 0;
+          sanitized[key] = input[key] ? 1 : 0;
         }
       }
 
       if ("notify_own_actions" in input) {
-        sanitized["notify_own_actions"] = Boolean(input["notify_own_actions"]) ? 1 : 0;
+        sanitized["notify_own_actions"] = input["notify_own_actions"] ? 1 : 0;
       }
 
       return { ok: true, body: { payload: sanitized } };
@@ -1266,7 +1266,7 @@ export function validateMethodBody(path: string, body: unknown): MethodBodyResul
       }
 
       if ("enabled" in input) {
-        sanitized["enabled"] = Boolean(input["enabled"]) ? 1 : 0;
+        sanitized["enabled"] = input["enabled"] ? 1 : 0;
       }
 
       if (

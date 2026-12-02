@@ -69,7 +69,7 @@ export function extractFrappeErrorMessage(payload: unknown): string | undefined 
   return undefined;
 }
 
-async function proxyRequest(
+export async function proxyRequest(
   path: string,
   init: { method?: string; body?: unknown; formData?: FormData } = {},
 ): Promise<unknown> {
@@ -113,14 +113,14 @@ async function proxyRequest(
   return payload;
 }
 
-function message(payload: unknown): unknown {
+export function message(payload: unknown): unknown {
   if (payload && typeof payload === "object" && "message" in payload) {
     return (payload as Record<string, unknown>)["message"];
   }
   return payload;
 }
 
-function unwrapResourceData<T>(payload: unknown): T {
+export function unwrapResourceData<T>(payload: unknown): T {
   if (payload && typeof payload === "object" && "data" in payload) {
     return (payload as { data: T }).data;
   }
@@ -1693,6 +1693,10 @@ export interface CompanyOption {
   name: string;
   default_currency: string;
   default_warehouse?: string | null;
+  default_cash_account?: string | null;
+  default_bank_account?: string | null;
+  default_receivable_account?: string | null;
+  default_payable_account?: string | null;
 }
 
 export interface EmployeeOption {
@@ -1769,7 +1773,15 @@ export interface AssignmentUserGroupOption {
 
 export async function listCompanies(): Promise<CompanyOption[]> {
   const query = new URLSearchParams({
-    fields: JSON.stringify(["name", "default_currency", "default_warehouse"]),
+    fields: JSON.stringify([
+      "name",
+      "default_currency",
+      "default_warehouse",
+      "default_cash_account",
+      "default_bank_account",
+      "default_receivable_account",
+      "default_payable_account",
+    ]),
     limit_page_length: "100",
     order_by: "name asc",
   });

@@ -1018,12 +1018,29 @@ export interface SalesOrderItem {
   name?: string;
   item_code: string;
   item_name?: string;
+  description?: string;
   qty: number;
+  delivered_qty?: number;
+  uom?: string | undefined;
+  stock_uom?: string | undefined;
+  warehouse?: string | null | undefined;
   rate: number;
+  billed_amt?: number;
+  discount_amount?: number;
   amount?: number;
+  net_amount?: number;
   delivery_date?: string;
   prevdoc_docname?: string;
   [key: string]: unknown;
+}
+
+export interface SalesOrderTax {
+  description?: string;
+  account_head?: string;
+  charge_type?: string;
+  rate?: number;
+  tax_amount?: number;
+  total?: number;
 }
 
 export interface SalesOrder {
@@ -1031,16 +1048,41 @@ export interface SalesOrder {
   customer: string;
   customer_name?: string;
   company: string;
+  set_warehouse?: string | null;
   transaction_date: string;
   delivery_date?: string;
   order_type?: string;
   currency: string;
+  conversion_rate?: number;
   selling_price_list: string;
+  price_list_currency?: string;
+  plc_conversion_rate?: number;
+  incoterm?: string | null;
+  custom_rep?: string | null;
+  payment_terms_template?: string | null;
+  terms?: string | null;
   status: string;
+  workflow_state?: string;
   docstatus: number;
+  total?: number;
+  total_taxes_and_charges?: number;
   grand_total: number;
+  rounded_total?: number;
+  in_words?: string;
   net_total?: number;
   total_qty?: number;
+  customer_address?: string;
+  shipping_address_name?: string;
+  contact_mobile?: string;
+  contact_email?: string;
+  taxes?: SalesOrderTax[];
+  payment_schedule?: Array<{
+    payment_term?: string;
+    due_date?: string;
+    credit_days?: number;
+    credit_months?: number;
+    invoice_portion?: number;
+  }>;
   items?: SalesOrderItem[];
   creation?: string;
   modified?: string;
@@ -1641,6 +1683,482 @@ export async function createSalesOrderFromQuotation(
   });
 
   return payload;
+}
+
+// ---------------------------------------------------------------------------
+// Extended Sales Order Reference Data, Customer Details, Workflow & Assign
+// ---------------------------------------------------------------------------
+
+export interface CompanyOption {
+  name: string;
+  default_currency: string;
+  default_warehouse?: string | null;
+}
+
+export interface EmployeeOption {
+  name: string;
+  employee_name?: string | null;
+  user_id?: string | null;
+}
+
+export interface SellingPriceListOption {
+  name: string;
+  currency: string;
+  selling: number;
+  enabled: number;
+}
+
+export interface PartyDetails {
+  name: string;
+  companyName: string;
+  postalAddress: string;
+  phoneNo: string;
+  faxNo: string;
+  email: string;
+  ntn: string;
+}
+
+export interface AddressOption {
+  docName: string;
+  label: string;
+  addressType?: string;
+  isPrimary?: boolean;
+  isShipping?: boolean;
+  details: PartyDetails;
+}
+
+export interface CustomerDetailsOption {
+  docName: string;
+  displayName: string;
+  taxId: string;
+  billTo: Partial<PartyDetails>;
+  shipTo: Partial<PartyDetails>;
+  billToAddresses: AddressOption[];
+  shipToAddresses: AddressOption[];
+  emails: string[];
+}
+
+export interface ItemPriceOption {
+  name: string;
+  item_code: string;
+  price_list: string;
+  price_list_rate: number;
+  uom?: string | null;
+  valid_from?: string | null;
+  valid_upto?: string | null;
+  selling?: number;
+}
+
+export interface WorkflowTransition {
+  state: string;
+  action: string;
+  next_state: string;
+  allowed: string;
+  condition?: string | null;
+}
+
+export interface AssignmentUserOption {
+  name: string;
+  full_name?: string;
+  email?: string | null;
+}
+
+export interface AssignmentUserGroupOption {
+  name: string;
+}
+
+export async function listCompanies(): Promise<CompanyOption[]> {
+  const query = new URLSearchParams({
+    fields: JSON.stringify(["name", "default_currency", "default_warehouse"]),
+    limit_page_length: "100",
+    order_by: "name asc",
+  });
+  const payload = await proxyRequest(`api/resource/Company?${query}`);
+  const data = unwrapResourceData<unknown>(payload);
+  return Array.isArray(data) ? (data as CompanyOption[]) : [];
+}
+
+export async function listEmployees(): Promise<EmployeeOption[]> {
+  try {
+    const query = new URLSearchParams({
+      fields: JSON.stringify(["name", "employee_name", "user_id"]),
+      limit_page_length: "500",
+      order_by: "name asc",
+    });
+    const payload = await proxyRequest(`api/resource/Employee?${query}`);
+    const data = unwrapResourceData<unknown>(payload);
+    return Array.isArray(data) ? (data as EmployeeOption[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function listPaymentTerms(): Promise<
+  Array<{
+    name: string;
+    payment_term_name: string;
+    due_date_based_on: string;
+    credit_days: number | null;
+    credit_months: number | null;
+  }>
+> {
+  try {
+    const query = new URLSearchParams({
+      fields: JSON.stringify([
+        "name",
+        "payment_term_name",
+        "due_date_based_on",
+        "credit_days",
+        "credit_months",
+      ]),
+      limit_page_length: "500",
+      order_by: "name asc",
+    });
+    const payload = await proxyRequest(`api/resource/Payment Term?${query}`);
+    const data = unwrapResourceData<unknown>(payload);
+    return Array.isArray(data)
+      ? (data as Array<{
+          name: string;
+          payment_term_name: string;
+          due_date_based_on: string;
+          credit_days: number | null;
+          credit_months: number | null;
+        }>)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function listSellingPriceLists(): Promise<SellingPriceListOption[]> {
+  try {
+    const query = new URLSearchParams({
+      fields: JSON.stringify(["name", "currency", "selling", "enabled"]),
+      filters: JSON.stringify([
+        ["selling", "=", 1],
+        ["enabled", "=", 1],
+      ]),
+      limit_page_length: "200",
+      order_by: "name asc",
+    });
+    const payload = await proxyRequest(`api/resource/Price List?${query}`);
+    const data = unwrapResourceData<unknown>(payload);
+    const rows = Array.isArray(data) ? (data as SellingPriceListOption[]) : [];
+    return rows.filter((p) => Number(p.selling) === 1 && Number(p.enabled) === 1);
+  } catch {
+    return [];
+  }
+}
+
+export async function getItemUoms(itemCode: string): Promise<string[]> {
+  try {
+    const payload = await proxyRequest(
+      `api/resource/${ITEM_DOCTYPE}/${encodeURIComponent(itemCode)}`,
+    );
+    const item = unwrapResourceData<{
+      stock_uom?: string;
+      uoms?: Array<{ uom?: string }>;
+    }>(payload);
+    if (!item) return [];
+    return [
+      ...new Set(
+        [item.stock_uom, ...(item.uoms ?? []).map((r) => r.uom)].filter(
+          (v): v is string => Boolean(v?.trim()),
+        ),
+      ),
+    ];
+  } catch {
+    return [];
+  }
+}
+
+export async function getItemPrices(
+  itemCode: string,
+  priceList: string,
+): Promise<ItemPriceOption[]> {
+  try {
+    const query = new URLSearchParams({
+      fields: JSON.stringify([
+        "name",
+        "item_code",
+        "price_list",
+        "price_list_rate",
+        "uom",
+        "valid_from",
+        "valid_upto",
+        "selling",
+      ]),
+      filters: JSON.stringify([
+        ["item_code", "=", itemCode],
+        ["price_list", "=", priceList],
+        ["selling", "=", 1],
+      ]),
+      limit_page_length: "100",
+    });
+    const payload = await proxyRequest(`api/resource/Item Price?${query}`);
+    const data = unwrapResourceData<unknown>(payload);
+    return Array.isArray(data) ? (data as ItemPriceOption[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function getCustomerDetails(docName: string): Promise<CustomerDetailsOption> {
+  const [customerPayload, partyDetailsPayload] = await Promise.all([
+    proxyRequest(`api/resource/Customer/${encodeURIComponent(docName)}`),
+    proxyRequest("api/method/erpnext.accounts.party.get_party_details", {
+      method: "POST",
+      body: {
+        party_type: "Customer",
+        party: docName,
+        doctype: SALES_ORDER_DOCTYPE,
+      },
+    }).catch(() => null),
+  ]);
+  const customerDoc = unwrapResourceData<Record<string, unknown>>(customerPayload) ?? {};
+  const partyDetails = (partyDetailsPayload ? message(partyDetailsPayload) : null) as
+    | Record<string, unknown>
+    | null;
+
+  const linkedAddresses = async (): Promise<string[]> => {
+    try {
+      const query = new URLSearchParams({
+        fields: JSON.stringify(["name"]),
+        filters: JSON.stringify([
+          ["Dynamic Link", "link_doctype", "=", "Customer"],
+          ["Dynamic Link", "link_name", "=", docName],
+        ]),
+        limit_page_length: "50",
+      });
+      const payload = await proxyRequest(`api/resource/Address?${query}`);
+      const rows = unwrapResourceData<Array<{ name: string }>>(payload);
+      return Array.isArray(rows) ? rows.map((r) => String(r.name)) : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const addressNames = await linkedAddresses();
+
+  const directAddress = [
+    customerDoc["customer_primary_address"],
+    customerDoc["primary_address"],
+    partyDetails?.["customer_address"],
+    partyDetails?.["shipping_address_name"],
+  ]
+    .filter((v): v is string => typeof v === "string" && Boolean(v.trim()))
+    .map((v) => v.trim());
+
+  const allAddressNames = [...new Set([...directAddress, ...addressNames])];
+  const addresses: AddressOption[] = (
+    await Promise.all(
+      allAddressNames.map(async (addrName): Promise<AddressOption | null> => {
+        try {
+          const res = await proxyRequest(`api/resource/Address/${encodeURIComponent(addrName)}`);
+          const a = unwrapResourceData<Record<string, unknown>>(res);
+          if (!a) return null;
+          const details: PartyDetails = {
+            name: String(a["address_title"] ?? a["name"] ?? ""),
+            companyName: String(a["address_title"] ?? ""),
+            postalAddress: [
+              a["address_line1"],
+              a["address_line2"],
+              a["city"],
+              a["state"],
+              a["pincode"],
+              a["country"],
+            ]
+              .filter(Boolean)
+              .join(", "),
+            phoneNo: String(a["phone"] ?? partyDetails?.["contact_mobile"] ?? ""),
+            faxNo: String(a["fax"] ?? ""),
+            email: String(a["email_id"] ?? partyDetails?.["contact_email"] ?? ""),
+            ntn: String(customerDoc["tax_id"] ?? ""),
+          };
+          return {
+            docName: addrName,
+            label: String(a["address_title"] ?? addrName),
+            addressType: String(a["address_type"] ?? ""),
+            isPrimary: a["is_primary_address"] === 1 || a["is_primary_address"] === true,
+            isShipping: a["is_shipping_address"] === 1 || a["is_shipping_address"] === true,
+            details,
+          };
+        } catch {
+          return null;
+        }
+      }),
+    )
+  ).filter((x): x is AddressOption => x !== null);
+
+  // Collect emails from ERPNext party details, Customer doc, and linked ERP Addresses
+  // (avoiding api/resource/Contact which routes to CRM backend dev03).
+  const emails = [
+    ...new Set(
+      [
+        partyDetails?.["contact_email"],
+        customerDoc["email_id"],
+        ...addresses.map((a) => a.details.email),
+      ]
+        .filter((e): e is string => typeof e === "string" && Boolean(e.trim()))
+        .map((e) => e.trim()),
+    ),
+  ];
+
+  const billToAddresses = [...addresses].sort(
+    (a, b) =>
+      Number(Boolean(b.isPrimary)) - Number(Boolean(a.isPrimary)) ||
+      Number((b.addressType ?? "").toLowerCase() === "billing") -
+        Number((a.addressType ?? "").toLowerCase() === "billing"),
+  );
+  const shipToAddresses = [...addresses].sort(
+    (a, b) =>
+      Number(Boolean(b.isShipping) || (b.addressType ?? "").toLowerCase() === "shipping") -
+        Number(Boolean(a.isShipping) || (a.addressType ?? "").toLowerCase() === "shipping") ||
+      Number(Boolean(b.isPrimary)) - Number(Boolean(a.isPrimary)),
+  );
+
+  return {
+    docName,
+    displayName: String(customerDoc["customer_name"] ?? customerDoc["name"] ?? docName),
+    taxId: String(customerDoc["tax_id"] ?? ""),
+    billTo: billToAddresses[0]?.details ?? {},
+    shipTo: shipToAddresses[0]?.details ?? {},
+    billToAddresses,
+    shipToAddresses,
+    emails,
+  };
+}
+
+export async function getSalesOrderLinkedStatuses(
+  orderName: string,
+): Promise<{ deliveryNotes: string; invoices: string }> {
+  const fetchLinked = async (doctype: "Delivery Note" | "Sales Invoice") => {
+    try {
+      const childField = doctype === "Delivery Note" ? "against_sales_order" : "sales_order";
+      const childDt = doctype === "Delivery Note" ? "Delivery Note Item" : "Sales Invoice Item";
+      const query = new URLSearchParams({
+        fields: JSON.stringify(["name", "status", "docstatus"]),
+        filters: JSON.stringify([[childDt, childField, "=", orderName]]),
+        limit_page_length: "50",
+      });
+      const payload = await proxyRequest(`api/resource/${doctype}?${query}`);
+      const rows = unwrapResourceData<Array<{ name: string; status?: string; docstatus: number }>>(
+        payload,
+      );
+      if (!Array.isArray(rows) || rows.length === 0) return "—";
+      return [
+        ...new Set(
+          rows.map((r) => r.status || (r.docstatus === 1 ? "Submitted" : r.docstatus === 2 ? "Cancelled" : "Draft")),
+        ),
+      ].join(", ");
+    } catch {
+      return "Not available";
+    }
+  };
+  const [deliveryNotes, invoices] = await Promise.all([
+    fetchLinked("Delivery Note"),
+    fetchLinked("Sales Invoice"),
+  ]);
+  return { deliveryNotes, invoices };
+}
+
+export async function getSalesOrderWorkflowTransitions(
+  order: SalesOrder,
+): Promise<WorkflowTransition[]> {
+  try {
+    const payload = await proxyRequest("api/method/frappe.model.workflow.get_transitions", {
+      method: "POST",
+      body: {
+        doctype: SALES_ORDER_DOCTYPE,
+        doc: JSON.stringify({ ...order, doctype: SALES_ORDER_DOCTYPE }),
+      },
+    });
+    const res = message(payload);
+    return Array.isArray(res) ? (res as WorkflowTransition[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function applySalesOrderWorkflow(
+  orderName: string,
+  action: string,
+): Promise<SalesOrder> {
+  await proxyRequest("api/method/frappe.model.workflow.apply_workflow", {
+    method: "POST",
+    body: {
+      doctype: SALES_ORDER_DOCTYPE,
+      doc: JSON.stringify({ doctype: SALES_ORDER_DOCTYPE, name: orderName }),
+      action,
+    },
+  });
+  return getSalesOrder(orderName);
+}
+
+export async function getSalesOrderAssignmentOptions(): Promise<{
+  users: AssignmentUserOption[];
+  userGroups: AssignmentUserGroupOption[];
+}> {
+  const [usersRes, groupsRes] = await Promise.all([
+    proxyRequest("api/method/crm.api.session.get_users", { method: "POST", body: {} }).catch(
+      () => null,
+    ),
+    proxyRequest(
+      `api/resource/User Group?${new URLSearchParams({
+        fields: JSON.stringify(["name"]),
+        limit_page_length: "200",
+      })}`,
+    ).catch(() => null),
+  ]);
+  const rawUsers = usersRes ? (message(usersRes) as Array<Record<string, unknown>> | undefined) : [];
+  const users: AssignmentUserOption[] = Array.isArray(rawUsers)
+    ? rawUsers.map((u) => ({
+        name: String(u["name"] || u["email"] || ""),
+        full_name: String(u["full_name"] || u["name"] || ""),
+        email: typeof u["email"] === "string" ? u["email"] : null,
+      }))
+    : [];
+  const rawGroups = groupsRes ? unwrapResourceData<AssignmentUserGroupOption[]>(groupsRes) : [];
+  const userGroups = Array.isArray(rawGroups) ? rawGroups : [];
+  return { users, userGroups };
+}
+
+export async function getUserGroupMembers(groupName: string): Promise<string[]> {
+  const payload = await proxyRequest(`api/resource/User Group/${encodeURIComponent(groupName)}`);
+  const group = unwrapResourceData<{
+    user_group_members?: Array<{ user?: string | null }>;
+  }>(payload);
+  return [
+    ...new Set(
+      (group?.user_group_members ?? [])
+        .map((m) => m.user?.trim())
+        .filter((u): u is string => Boolean(u)),
+    ),
+  ];
+}
+
+export async function assignSalesOrder(
+  name: string,
+  assignment: {
+    assignTo: string[];
+    date: string;
+    priority: "Low" | "Medium" | "High";
+    description: string;
+  },
+): Promise<Record<string, unknown>> {
+  const payload = await proxyRequest("api/method/frappe.desk.form.assign_to.add", {
+    method: "POST",
+    body: {
+      doctype: SALES_ORDER_DOCTYPE,
+      name,
+      assign_to: JSON.stringify(assignment.assignTo),
+      date: assignment.date || null,
+      priority: assignment.priority,
+      description: assignment.description,
+      notify: true,
+    },
+  });
+  return (payload as Record<string, unknown>) ?? {};
 }
 
 // ---------------------------------------------------------------------------

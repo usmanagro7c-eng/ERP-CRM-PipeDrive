@@ -668,6 +668,13 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 export const VALIDATED_METHODS = new Set([
   "api/method/frappe.client.set_value",
   "api/method/frappe.client.cancel",
+  "api/method/frappe.client.submit",
+  "api/method/run_doc_method",
+  "api/method/frappe.handler.run_doc_method",
+  "api/method/frappe.model.workflow.get_transitions",
+  "api/method/frappe.model.workflow.apply_workflow",
+  "api/method/frappe.desk.form.assign_to.add",
+  "api/method/erpnext.accounts.party.get_party_details",
   "api/method/frappe.desk.form.utils.add_comment",
   "api/method/frappe.core.doctype.communication.email.make",
   "api/method/custom_crm_sync.api.notify.get_notification_settings",
@@ -679,6 +686,80 @@ export const VALIDATED_METHODS = new Set([
   "api/method/custom_crm_sync.api.notify.send_user_test_notification",
   "api/method/custom_crm_sync.api.stats.get_activity_counts",
 ]);
+
+export const SAFE_READ_ONLY_FIELDS: Record<string, ReadonlySet<string>> = {
+  Employee: new Set(["name", "employee_name", "user_id"]),
+  "Email Account": new Set(["name", "email_id", "enable_outgoing", "default_outgoing"]),
+  "Payment Term": new Set([
+    "name",
+    "payment_term_name",
+    "due_date_based_on",
+    "credit_days",
+    "credit_months",
+  ]),
+  "Item Price": new Set([
+    "name",
+    "item_code",
+    "price_list",
+    "price_list_rate",
+    "uom",
+    "valid_from",
+    "valid_upto",
+    "selling",
+  ]),
+  "Delivery Note": new Set(["name", "status", "docstatus"]),
+  "Sales Invoice": new Set(["name", "status", "docstatus"]),
+  Workflow: new Set(["name", "document_type", "workflow_state_field", "is_active"]),
+  "Workflow State": new Set(["name", "style"]),
+  "Currency Exchange": new Set(["name", "from_currency", "to_currency", "exchange_rate", "date"]),
+  Address: new Set([
+    "name",
+    "address_title",
+    "address_type",
+    "address_line1",
+    "address_line2",
+    "city",
+    "state",
+    "pincode",
+    "country",
+    "phone",
+    "fax",
+    "email_id",
+    "is_primary_address",
+    "is_shipping_address",
+  ]),
+  "User Group": new Set(["name"]),
+};
+
+/**
+ * Cap page length AND restrict `fields` to the per-DocType safe allowlist for
+ * read-only ERPNext resources (blocking `fields=["*"]` or sensitive fields).
+ */
+export function sanitizeReadOnlyQuery(
+  incoming: URLSearchParams,
+  doctype: string,
+  max: number = MAX_MAIN_ROWS,
+): string {
+  const base = new URLSearchParams(capPageLength(incoming, max));
+  const safeSet = SAFE_READ_ONLY_FIELDS[doctype];
+  if (!safeSet) return base.toString();
+
+  let allowed: string[] = ["name"];
+  const rawFields = base.get("fields");
+  if (rawFields) {
+    try {
+      const parsed = JSON.parse(rawFields) as unknown;
+      if (Array.isArray(parsed)) {
+        const filtered = parsed.filter((f): f is string => typeof f === "string" && safeSet.has(f));
+        if (filtered.length > 0) allowed = filtered;
+      }
+    } catch {
+      // keep ["name"]
+    }
+  }
+  base.set("fields", JSON.stringify(allowed));
+  return base.toString();
+}
 
 /**
  * Validate (and sanitize) the JSON body of the allow-listed RPC methods.
@@ -735,6 +816,216 @@ export function validateMethodBody(path: string, body: unknown): MethodBodyResul
         return { ok: false, reason: "cancel: invalid document name" };
       }
       return { ok: true, body: { doctype, name: (name as string).trim() } };
+    }
+
+    case "api/method/frappe.client.submit": {
+      const rawDoc = body["doc"];
+      let docObj: unknown = rawDoc;
+      if (typeof rawDoc === "string") {
+        try {
+          docObj = JSON.parse(rawDoc);
+        } catch {
+          return { ok: false, reason: "submit: invalid doc JSON" };
+        }
+      }
+      if (!isPlainObject(docObj)) {
+        return { ok: false, reason: "submit: doc must be an object" };
+      }
+      const doctype = docObj["doctype"];
+      const name = docObj["name"];
+      if (doctype !== QUOTATION_DOCTYPE && doctype !== SALES_ORDER_DOCTYPE) {
+        return {
+          ok: false,
+          reason: "submit is only allowed for Quotation and Sales Order",
+        };
+      }
+      if (!isPlausibleDocName(name)) {
+        return { ok: false, reason: "submit: invalid document name" };
+      }
+      return {
+        ok: true,
+        body: { doc: JSON.stringify(docObj) },
+      };
+    }
+
+    case "api/method/run_doc_method":
+    case "api/method/frappe.handler.run_doc_method": {
+      const dt = body["dt"] ?? body["doctype"];
+      const dn = body["dn"];
+      const method = body["method"];
+      if (dt !== QUOTATION_DOCTYPE && dt !== SALES_ORDER_DOCTYPE) {
+        return {
+          ok: false,
+          reason: "run_doc_method is only allowed for Quotation and Sales Order",
+        };
+      }
+      if (!isPlausibleDocName(dn)) {
+        return { ok: false, reason: "run_doc_method: invalid document name" };
+      }
+      if (method !== "declare_enquiry_lost") {
+        return { ok: false, reason: `run_doc_method: method ${String(method)} is not allowed` };
+      }
+      const rawArgs = isPlainObject(body["args"]) ? body["args"] : {};
+      const reasons = Array.isArray(rawArgs["lost_reasons_list"])
+        ? rawArgs["lost_reasons_list"]
+            .filter(isPlainObject)
+            .slice(0, 20)
+            .map((r) => ({ lost_reason: String(r["lost_reason"] ?? "").slice(0, 140) }))
+        : [];
+      const sanitizedArgs: Record<string, unknown> = {
+        lost_reasons_list: reasons,
+        competitors: [],
+      };
+      if (typeof rawArgs["detailed_reason"] === "string" && rawArgs["detailed_reason"].trim()) {
+        sanitizedArgs["detailed_reason"] = rawArgs["detailed_reason"].trim().slice(0, 1000);
+      }
+      return {
+        ok: true,
+        body: {
+          dt,
+          dn: (dn as string).trim(),
+          doctype: dt,
+          method: "declare_enquiry_lost",
+          args: sanitizedArgs,
+        },
+      };
+    }
+
+    case "api/method/frappe.model.workflow.get_transitions": {
+      const rawDoc = body["doc"];
+      let docObj: unknown = rawDoc;
+      if (typeof rawDoc === "string") {
+        try {
+          docObj = JSON.parse(rawDoc);
+        } catch {
+          return { ok: false, reason: "get_transitions: invalid doc JSON" };
+        }
+      }
+      if (!isPlainObject(docObj)) {
+        return { ok: false, reason: "get_transitions: doc must be an object" };
+      }
+      const doctype = docObj["doctype"];
+      if (doctype !== QUOTATION_DOCTYPE && doctype !== SALES_ORDER_DOCTYPE) {
+        return {
+          ok: false,
+          reason: "get_transitions is only allowed for Quotation and Sales Order",
+        };
+      }
+      return {
+        ok: true,
+        body: {
+          doctype,
+          doc: JSON.stringify(docObj),
+        },
+      };
+    }
+
+    case "api/method/frappe.model.workflow.apply_workflow": {
+      const rawDoc = body["doc"];
+      const action = body["action"];
+      let docObj: unknown = rawDoc;
+      if (typeof rawDoc === "string") {
+        try {
+          docObj = JSON.parse(rawDoc);
+        } catch {
+          return { ok: false, reason: "apply_workflow: invalid doc JSON" };
+        }
+      }
+      if (!isPlainObject(docObj)) {
+        return { ok: false, reason: "apply_workflow: doc must be an object" };
+      }
+      const doctype = docObj["doctype"];
+      const name = docObj["name"];
+      if (doctype !== QUOTATION_DOCTYPE && doctype !== SALES_ORDER_DOCTYPE) {
+        return {
+          ok: false,
+          reason: "apply_workflow is only allowed for Quotation and Sales Order",
+        };
+      }
+      if (!isPlausibleDocName(name)) {
+        return { ok: false, reason: "apply_workflow: invalid document name" };
+      }
+      if (typeof action !== "string" || !action.trim() || action.length > 140) {
+        return { ok: false, reason: "apply_workflow: invalid action" };
+      }
+      return {
+        ok: true,
+        body: {
+          doctype,
+          doc: JSON.stringify({ doctype, name: (name as string).trim() }),
+          action: action.trim(),
+        },
+      };
+    }
+
+    case "api/method/frappe.desk.form.assign_to.add": {
+      const doctype = body["doctype"];
+      const name = body["name"];
+      if (typeof doctype !== "string" || !RECORD_DOCTYPES.has(doctype)) {
+        return { ok: false, reason: "assign_to.add: unsupported doctype" };
+      }
+      if (!isPlausibleDocName(name)) {
+        return { ok: false, reason: "assign_to.add: invalid document name" };
+      }
+      let assignees: unknown = body["assign_to"];
+      if (typeof assignees === "string") {
+        try {
+          assignees = JSON.parse(assignees);
+        } catch {
+          return { ok: false, reason: "assign_to.add: invalid assign_to JSON" };
+        }
+      }
+      if (
+        !Array.isArray(assignees) ||
+        assignees.length === 0 ||
+        assignees.length > 50 ||
+        !assignees.every((u) => isPlausibleDocName(u))
+      ) {
+        return { ok: false, reason: "assign_to.add: invalid assignees" };
+      }
+      const priority =
+        body["priority"] === "Low" || body["priority"] === "High" ? body["priority"] : "Medium";
+      const date =
+        typeof body["date"] === "string" && body["date"].trim().length <= 20
+          ? body["date"].trim()
+          : null;
+      const description =
+        typeof body["description"] === "string" ? body["description"].trim().slice(0, 2000) : "";
+      return {
+        ok: true,
+        body: {
+          doctype,
+          name: (name as string).trim(),
+          assign_to: JSON.stringify((assignees as string[]).map((u) => u.trim())),
+          date,
+          priority,
+          description,
+          notify: true,
+        },
+      };
+    }
+
+    case "api/method/erpnext.accounts.party.get_party_details": {
+      const partyType = body["party_type"];
+      const party = body["party"];
+      const doctype = body["doctype"];
+      if (partyType !== "Customer") {
+        return { ok: false, reason: "get_party_details: only Customer party_type is allowed" };
+      }
+      if (!isPlausibleDocName(party)) {
+        return { ok: false, reason: "get_party_details: invalid party" };
+      }
+      if (doctype !== SALES_ORDER_DOCTYPE && doctype !== QUOTATION_DOCTYPE) {
+        return { ok: false, reason: "get_party_details: invalid doctype" };
+      }
+      return {
+        ok: true,
+        body: {
+          party_type: "Customer",
+          party: (party as string).trim(),
+          doctype,
+        },
+      };
     }
 
     case "api/method/frappe.desk.form.utils.add_comment": {

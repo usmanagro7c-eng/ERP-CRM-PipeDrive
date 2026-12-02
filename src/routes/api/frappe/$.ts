@@ -9,6 +9,7 @@ import {
   MAX_REFERENCE_ROWS,
   MAX_UPLOAD_BYTES,
   ORG_DOCTYPE,
+  READ_ONLY_RESOURCES,
   VALIDATED_METHODS,
   bodyContradictsDocType,
   buildLinkQuery,
@@ -19,6 +20,7 @@ import {
   isPlainObject,
   linkTargetsFromMeta,
   referenceScopeFor,
+  sanitizeReadOnlyQuery,
   validateMethodBody,
   validateUploadForm,
   type ReferenceScope,
@@ -50,10 +52,11 @@ import { isSameOrigin } from "@/lib/session";
 const PROXY_PREFIX = "/api/frappe/";
 const META_TTL_MS = 5 * 60 * 1000;
 
-let linkTargetsCache: { targets: Set<string>; expires: number } | undefined;
+const linkTargetsCache = new Map<string, { targets: Set<string>; expires: number }>();
 
 async function allowedLinkTargets(baseUrl: string, authHeader: string): Promise<Set<string>> {
-  if (linkTargetsCache && linkTargetsCache.expires > Date.now()) return linkTargetsCache.targets;
+  const cached = linkTargetsCache.get(baseUrl);
+  if (cached && cached.expires > Date.now()) return cached.targets;
   const fallback = new Set([...DEFAULT_LINK_TARGETS]);
   try {
     const response = await fetch(
@@ -71,7 +74,7 @@ async function allowedLinkTargets(baseUrl: string, authHeader: string): Promise<
     const targets = new Set([...DEFAULT_LINK_TARGETS, ...dynamicTargets]);
     // Never expose sensitive DocTypes, not even through metadata.
     for (const blocked of BLOCKED_LINK_TARGETS) targets.delete(blocked);
-    linkTargetsCache = { targets, expires: Date.now() + META_TTL_MS };
+    linkTargetsCache.set(baseUrl, { targets, expires: Date.now() + META_TTL_MS });
     return targets;
   } catch {
     return fallback;
@@ -257,10 +260,28 @@ async function forward(request: Request): Promise<Response> {
       }
     }
     forwardBody = new TextEncoder().encode(JSON.stringify(result.body)).buffer as ArrayBuffer;
-    bodyDocType = typeof result.body["doctype"] === "string" ? result.body["doctype"] : undefined;
+    bodyDocType =
+      typeof result.body["doctype"] === "string"
+        ? result.body["doctype"]
+        : typeof result.body["dt"] === "string"
+          ? result.body["dt"]
+          : undefined;
     if (!bodyDocType && typeof result.body["reference_doctype"] === "string") {
       // add_comment addresses its parent document with "reference_doctype".
       bodyDocType = result.body["reference_doctype"];
+    }
+    if (!bodyDocType && result.body["doc"]) {
+      try {
+        const docObj =
+          typeof result.body["doc"] === "string"
+            ? (JSON.parse(result.body["doc"]) as Record<string, unknown>)
+            : (result.body["doc"] as Record<string, unknown>);
+        if (docObj && typeof docObj["doctype"] === "string") {
+          bodyDocType = docObj["doctype"];
+        }
+      } catch {
+        // ignore
+      }
     }
   }
 
@@ -346,8 +367,13 @@ async function forward(request: Request): Promise<Response> {
       classification.kind === "org-read" &&
       !rawPath.slice("api/resource/".length).includes("/")
     ) {
-      // A list read may never ask for an unbounded page.
-      search = `?${capPageLength(incoming.searchParams, MAX_MAIN_ROWS)}`;
+      const listDt = doctypeFromResourcePath(rawPath);
+      if (listDt && READ_ONLY_RESOURCES.has(listDt)) {
+        search = `?${sanitizeReadOnlyQuery(incoming.searchParams, listDt, MAX_MAIN_ROWS)}`;
+      } else {
+        // A list read may never ask for an unbounded page.
+        search = `?${capPageLength(incoming.searchParams, MAX_MAIN_ROWS)}`;
+      }
     }
 
     const target = `${targetBaseUrl}/${rawPath.split("/").map(encodeURIComponent).join("/")}${search}`;

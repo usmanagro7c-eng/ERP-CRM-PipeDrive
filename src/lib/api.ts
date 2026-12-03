@@ -1791,18 +1791,14 @@ export async function listCompanies(): Promise<CompanyOption[]> {
 }
 
 export async function listEmployees(): Promise<EmployeeOption[]> {
-  try {
-    const query = new URLSearchParams({
-      fields: JSON.stringify(["name", "employee_name", "user_id"]),
-      limit_page_length: "500",
-      order_by: "name asc",
-    });
-    const payload = await proxyRequest(`api/resource/Employee?${query}`);
-    const data = unwrapResourceData<unknown>(payload);
-    return Array.isArray(data) ? (data as EmployeeOption[]) : [];
-  } catch {
-    return [];
-  }
+  const query = new URLSearchParams({
+    fields: JSON.stringify(["name", "employee_name", "user_id"]),
+    limit_page_length: "500",
+    order_by: "employee_name asc",
+  });
+  const payload = await proxyRequest(`api/resource/Employee?${query}`);
+  const data = unwrapResourceData<unknown>(payload);
+  return Array.isArray(data) ? (data as EmployeeOption[]) : [];
 }
 
 export async function listPaymentTerms(): Promise<

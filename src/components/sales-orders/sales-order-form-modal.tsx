@@ -235,7 +235,12 @@ export function SalesOrderFormModal({
   const { data: rawCustomerOptions = [] } = useQuery(customersListOptions());
   const { data: catalogItems = [] } = useQuery(itemsListOptions());
   const { data: companies = [] } = useQuery(companiesListOptions());
-  const { data: employees = [] } = useQuery(employeesListOptions());
+  const {
+    data: employees = [],
+    isLoading: isEmployeesLoading,
+    isError: isEmployeesError,
+    refetch: refetchEmployees,
+  } = useQuery(employeesListOptions());
   const { data: paymentTerms = [] } = useQuery(paymentTermsListOptions());
   const { data: priceLists = [] } = useQuery(sellingPriceListsOptions());
   const { data: incoterms = [] } = useQuery(incotermsListOptions());
@@ -922,10 +927,12 @@ export function SalesOrderFormModal({
                   <Select
                     value={salesRep || "__none__"}
                     onValueChange={(v) => setSalesRep(v === "__none__" ? "" : v)}
-                    disabled={readOnly}
+                    disabled={readOnly || isEmployeesLoading}
                   >
                     <SelectTrigger className="h-8 text-xs bg-muted/30 border-muted-foreground/20 cursor-pointer">
-                      <SelectValue placeholder="Select employee..." />
+                      <SelectValue
+                        placeholder={isEmployeesLoading ? "Loading employees..." : "Select employee..."}
+                      />
                     </SelectTrigger>
                     <SelectContent className="max-h-56">
                       <SelectItem value="__none__" className="text-xs text-muted-foreground">
@@ -936,6 +943,11 @@ export function SalesOrderFormModal({
                           {salesRep}
                         </SelectItem>
                       )}
+                      {!isEmployeesLoading && !isEmployeesError && employees.length === 0 && (
+                        <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                          No employees found
+                        </div>
+                      )}
                       {employees.map((e) => (
                         <SelectItem key={e.name} value={e.name} className="text-xs">
                           {e.employee_name || e.name}
@@ -943,6 +955,18 @@ export function SalesOrderFormModal({
                       ))}
                     </SelectContent>
                   </Select>
+                  {isEmployeesError && !readOnly && (
+                    <div className="flex items-center gap-2 text-[11px] text-destructive">
+                      <span>Could not load employees.</span>
+                      <button
+                        type="button"
+                        className="underline underline-offset-2 hover:no-underline"
+                        onClick={() => void refetchEmployees()}
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">

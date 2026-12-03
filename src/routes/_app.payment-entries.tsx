@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 
 import { Page, PageHeader } from "@/components/page-header";
+import { AdvancedFiltersPopover } from "@/components/ui/advanced-filters-popover";
+import { FilterChipsBar } from "@/components/ui/filter-chips-bar";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PaymentEntryFormModal } from "@/components/erp/payment-entry-form-modal";
 import { ErpEmptyState, ErpLoadingState, ErpStatusBadge } from "@/components/erp/erp-list-helpers";
@@ -52,20 +54,94 @@ import {
 } from "@/hooks/use-erp-modules";
 import type { PaymentEntryRecord } from "@/lib/erp-modules-api";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import type { FrappeFilterTuple } from "@/lib/api";
+import {
+  buildRecordFilterChips,
+  buildRecordFrappeFilters,
+  clearRecordFilterState,
+  parseRecordFilterSearch,
+  type RecordFilterState,
+  serializeRecordFilterSearch,
+} from "@/lib/record-filters";
 import { cn } from "@/lib/utils";
+
+interface PaymentEntrySearch extends RecordFilterState {
+  q?: string | undefined;
+  status?: string | undefined;
+  paymentType?: string | undefined;
+}
 
 export const Route = createFileRoute("/_app/payment-entries")({
   head: () => ({ meta: [{ title: "Payment Entries · AgroCRM" }] }),
+  validateSearch: (search: Record<string, unknown>): PaymentEntrySearch => {
+    const s: PaymentEntrySearch = { ...parseRecordFilterSearch(search) };
+    if (typeof search["q"] === "string" && search["q"].trim()) {
+      s.q = search["q"].trim();
+    }
+    if (typeof search["status"] === "string" && search["status"].trim()) {
+      s.status = search["status"].trim();
+    }
+    if (typeof search["paymentType"] === "string" && search["paymentType"].trim()) {
+      s.paymentType = search["paymentType"].trim();
+    }
+    return s;
+  },
   component: PaymentEntriesPage,
 });
 
 function PaymentEntriesPage() {
-  const [searchInput, setSearchInput] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const navigate = Route.useNavigate();
+  const search = Route.useSearch();
+  const q = search.q ?? "";
+  const statusFilter = search.status ?? "all";
+  const paymentTypeFilter = search.paymentType ?? "all";
+
+  const [searchInput, setSearchInput] = useState(q);
   const debouncedSearch = useDebouncedValue(searchInput, 250);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<PaymentEntryRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PaymentEntryRecord | null>(null);
+
+  const filterState: RecordFilterState = useMemo(
+    () => ({
+      yearMode: search.yearMode,
+      fromYear: search.fromYear,
+      toYear: search.toYear,
+      minPrice: search.minPrice,
+      maxPrice: search.maxPrice,
+      agingPreset: search.agingPreset,
+      minAge: search.minAge,
+      maxAge: search.maxAge,
+    }),
+    [
+      search.yearMode,
+      search.fromYear,
+      search.toYear,
+      search.minPrice,
+      search.maxPrice,
+      search.agingPreset,
+      search.minAge,
+      search.maxAge,
+    ],
+  );
+
+  const filters: FrappeFilterTuple[] = useMemo(() => {
+    const built = buildRecordFrappeFilters(filterState, { priceField: "paid_amount" });
+    const list: FrappeFilterTuple[] = [...built.filters];
+    if (statusFilter !== "all") {
+      const isDocStatus = ["Draft", "Submitted", "Cancelled"].includes(statusFilter);
+      if (isDocStatus) {
+        const docstatus = statusFilter === "Draft" ? 0 : statusFilter === "Submitted" ? 1 : 2;
+        list.push(["docstatus", "=", docstatus]);
+      } else {
+        list.push(["status", "=", statusFilter]);
+      }
+    }
+    if (paymentTypeFilter !== "all") {
+      list.push(["payment_type", "=", paymentTypeFilter]);
+    }
+    return list;
+  }, [filterState, statusFilter, paymentTypeFilter]);
 
   const {
     data: rows = [],
@@ -74,23 +150,71 @@ function PaymentEntriesPage() {
     isError,
     error,
     refetch,
-  } = useQuery(paymentEntriesListOptions(debouncedSearch));
+  } = useQuery(paymentEntriesListOptions(debouncedSearch, filters));
   const submitMutation = useSubmitPaymentEntry();
   const cancelMutation = useCancelPaymentEntry();
   const deleteMutation = useDeletePaymentEntry();
 
-  const filteredRows = useMemo(() => {
-    if (statusFilter === "all") return rows;
-    return rows.filter((r) => {
-      const label =
-        r.status || (r.docstatus === 1 ? "Submitted" : r.docstatus === 2 ? "Cancelled" : "Draft");
-      return label.toLowerCase() === statusFilter.toLowerCase();
-    });
-  }, [rows, statusFilter]);
+  const handleAdvancedFilterChange = useCallback(
+    (next: RecordFilterState) => {
+      void navigate({
+        search: (prev) => ({
+          ...prev,
+          ...serializeRecordFilterSearch(next),
+        }),
+      });
+    },
+    [navigate],
+  );
+
+  const activeChips = useMemo(() => {
+    const chips = [];
+    if (q) {
+      chips.push({
+        id: "search",
+        label: "Search",
+        value: q,
+        onRemove: () => {
+          setSearchInput("");
+          void navigate({ search: (prev) => ({ ...prev, q: undefined }) });
+        },
+      });
+    }
+    if (statusFilter !== "all") {
+      chips.push({
+        id: "status",
+        label: "Status",
+        value: statusFilter,
+        onRemove: () => void navigate({ search: (prev) => ({ ...prev, status: undefined }) }),
+      });
+    }
+    if (paymentTypeFilter !== "all") {
+      chips.push({
+        id: "paymentType",
+        label: "Type",
+        value: paymentTypeFilter,
+        onRemove: () => void navigate({ search: (prev) => ({ ...prev, paymentType: undefined }) }),
+      });
+    }
+    chips.push(
+      ...buildRecordFilterChips(filterState, {
+        onUpdate: handleAdvancedFilterChange,
+        capabilities: { salesRep: false, activities: false, price: true },
+      }),
+    );
+    return chips;
+  }, [q, statusFilter, paymentTypeFilter, filterState, navigate, handleAdvancedFilterChange]);
 
   function openCreate() {
     setEditing(null);
     setModalOpen(true);
+  }
+
+  function handleSearchSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    void navigate({
+      search: (prev) => ({ ...prev, q: searchInput.trim() || undefined }),
+    });
   }
 
   return (
@@ -99,7 +223,7 @@ function PaymentEntriesPage() {
         title="Payment Entries"
         badge={
           <span className="text-xs font-medium text-muted-foreground tabular-nums">
-            {filteredRows.length}
+            {rows.length}
           </span>
         }
         actions={
@@ -114,7 +238,10 @@ function PaymentEntriesPage() {
         }
         filters={
           <div className="flex flex-wrap items-center gap-2 w-full">
-            <div className="relative flex-1 min-w-[160px] sm:max-w-[260px]">
+            <form
+              onSubmit={handleSearchSubmit}
+              className="relative w-full basis-full sm:basis-auto sm:flex-1 sm:min-w-[160px] sm:max-w-[260px]"
+            >
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={searchInput}
@@ -123,12 +250,19 @@ function PaymentEntriesPage() {
                 aria-label="Search payment entries"
                 className="h-9 sm:h-8 pl-8 pr-3 text-sm sm:text-xs bg-background/70 border-border/70 w-full"
               />
-            </div>
+            </form>
 
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <Select
+              value={statusFilter}
+              onValueChange={(val) =>
+                void navigate({
+                  search: (prev) => ({ ...prev, status: val === "all" ? undefined : val }),
+                })
+              }
+            >
               <SelectTrigger
                 aria-label="Filter by status"
-                className="h-9 sm:h-8 text-xs px-2.5 bg-background/70 border-border/70 w-[126px] sm:w-[150px] shrink-0"
+                className="h-9 sm:h-8 text-xs px-2.5 bg-background/70 border-border/70 min-w-0 flex-1 sm:flex-none sm:w-[150px]"
               >
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
@@ -148,6 +282,42 @@ function PaymentEntriesPage() {
               </SelectContent>
             </Select>
 
+            <Select
+              value={paymentTypeFilter}
+              onValueChange={(val) =>
+                void navigate({
+                  search: (prev) => ({ ...prev, paymentType: val === "all" ? undefined : val }),
+                })
+              }
+            >
+              <SelectTrigger
+                aria-label="Filter by payment type"
+                className="h-9 sm:h-8 text-xs px-2.5 bg-background/70 border-border/70 min-w-0 flex-1 sm:flex-none sm:w-[140px]"
+              >
+                <SelectValue placeholder="Type" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all" className="text-xs">
+                  All types
+                </SelectItem>
+                <SelectItem value="Receive" className="text-xs">
+                  Receive
+                </SelectItem>
+                <SelectItem value="Pay" className="text-xs">
+                  Pay
+                </SelectItem>
+                <SelectItem value="Internal Transfer" className="text-xs">
+                  Internal Transfer
+                </SelectItem>
+              </SelectContent>
+            </Select>
+
+            <AdvancedFiltersPopover
+              value={filterState}
+              onChange={handleAdvancedFilterChange}
+              capabilities={{ salesRep: false, activities: false, price: true }}
+            />
+
             <Button
               variant="ghost"
               size="icon"
@@ -162,6 +332,24 @@ function PaymentEntriesPage() {
         }
       />
 
+      {activeChips.length > 0 && (
+        <FilterChipsBar
+          chips={activeChips}
+          onClearAll={() => {
+            setSearchInput("");
+            void navigate({
+              search: (prev) => ({
+                ...prev,
+                ...serializeRecordFilterSearch(clearRecordFilterState()),
+                q: undefined,
+                status: undefined,
+                paymentType: undefined,
+              }),
+            });
+          }}
+        />
+      )}
+
       <div className="flex-1 min-h-0 overflow-auto p-3 sm:p-6">
         {isError ? (
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-800 dark:text-amber-200">
@@ -171,7 +359,7 @@ function PaymentEntriesPage() {
           </div>
         ) : isLoading ? (
           <ErpLoadingState />
-        ) : filteredRows.length === 0 ? (
+        ) : rows.length === 0 ? (
           <ErpEmptyState
             icon={CreditCard}
             title="No payment entries found"
@@ -210,7 +398,7 @@ function PaymentEntriesPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredRows.map((r) => (
+                  {rows.map((r) => (
                     <TableRow
                       key={r.name}
                       className="hover:bg-muted/40 transition-colors cursor-pointer"

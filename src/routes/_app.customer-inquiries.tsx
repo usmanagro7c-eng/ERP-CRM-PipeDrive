@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 
 import { Page, PageHeader } from "@/components/page-header";
+import { AdvancedFiltersPopover } from "@/components/ui/advanced-filters-popover";
+import { FilterChipsBar } from "@/components/ui/filter-chips-bar";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { CustomerInquiryFormModal } from "@/components/erp/customer-inquiry-form-modal";
 import { ErpEmptyState, ErpLoadingState, ErpStatusBadge } from "@/components/erp/erp-list-helpers";
@@ -52,20 +54,86 @@ import {
 } from "@/hooks/use-erp-modules";
 import type { CustomerInquiryRecord } from "@/lib/erp-modules-api";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import type { FrappeFilterTuple } from "@/lib/api";
+import {
+  buildRecordFilterChips,
+  buildRecordFrappeFilters,
+  clearRecordFilterState,
+  parseRecordFilterSearch,
+  type RecordFilterState,
+  serializeRecordFilterSearch,
+} from "@/lib/record-filters";
 import { cn } from "@/lib/utils";
+
+interface CustomerInquirySearch extends RecordFilterState {
+  q?: string | undefined;
+  status?: string | undefined;
+}
 
 export const Route = createFileRoute("/_app/customer-inquiries")({
   head: () => ({ meta: [{ title: "Customer Inquiries · AgroCRM" }] }),
+  validateSearch: (search: Record<string, unknown>): CustomerInquirySearch => {
+    const s: CustomerInquirySearch = { ...parseRecordFilterSearch(search) };
+    if (typeof search["q"] === "string" && search["q"].trim()) {
+      s.q = search["q"].trim();
+    }
+    if (typeof search["status"] === "string" && search["status"].trim()) {
+      s.status = search["status"].trim();
+    }
+    return s;
+  },
   component: CustomerInquiriesPage,
 });
 
 function CustomerInquiriesPage() {
-  const [searchInput, setSearchInput] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const navigate = Route.useNavigate();
+  const search = Route.useSearch();
+  const q = search.q ?? "";
+  const statusFilter = search.status ?? "all";
+
+  const [searchInput, setSearchInput] = useState(q);
   const debouncedSearch = useDebouncedValue(searchInput, 250);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<CustomerInquiryRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CustomerInquiryRecord | null>(null);
+
+  const filterState: RecordFilterState = useMemo(
+    () => ({
+      yearMode: search.yearMode,
+      fromYear: search.fromYear,
+      toYear: search.toYear,
+      minPrice: search.minPrice,
+      maxPrice: search.maxPrice,
+      agingPreset: search.agingPreset,
+      minAge: search.minAge,
+      maxAge: search.maxAge,
+    }),
+    [
+      search.yearMode,
+      search.fromYear,
+      search.toYear,
+      search.minPrice,
+      search.maxPrice,
+      search.agingPreset,
+      search.minAge,
+      search.maxAge,
+    ],
+  );
+
+  const filters: FrappeFilterTuple[] = useMemo(() => {
+    const built = buildRecordFrappeFilters(filterState, { priceField: "grand_total" });
+    const list: FrappeFilterTuple[] = [...built.filters];
+    if (statusFilter !== "all") {
+      const isDocStatus = ["Draft", "Submitted", "Cancelled"].includes(statusFilter);
+      if (isDocStatus) {
+        const docstatus = statusFilter === "Draft" ? 0 : statusFilter === "Submitted" ? 1 : 2;
+        list.push(["docstatus", "=", docstatus]);
+      } else {
+        list.push(["status", "=", statusFilter]);
+      }
+    }
+    return list;
+  }, [filterState, statusFilter]);
 
   const {
     data: rows = [],
@@ -74,23 +142,63 @@ function CustomerInquiriesPage() {
     isError,
     error,
     refetch,
-  } = useQuery(customerInquiriesListOptions(debouncedSearch));
+  } = useQuery(customerInquiriesListOptions(debouncedSearch, filters));
   const submitMutation = useSubmitCustomerInquiry();
   const cancelMutation = useCancelCustomerInquiry();
   const deleteMutation = useDeleteCustomerInquiry();
 
-  const filteredRows = useMemo(() => {
-    if (statusFilter === "all") return rows;
-    return rows.filter((r) => {
-      const label =
-        r.status || (r.docstatus === 1 ? "Submitted" : r.docstatus === 2 ? "Cancelled" : "Draft");
-      return label.toLowerCase() === statusFilter.toLowerCase();
-    });
-  }, [rows, statusFilter]);
+  const handleAdvancedFilterChange = useCallback(
+    (next: RecordFilterState) => {
+      void navigate({
+        search: (prev) => ({
+          ...prev,
+          ...serializeRecordFilterSearch(next),
+        }),
+      });
+    },
+    [navigate],
+  );
+
+  const activeChips = useMemo(() => {
+    const chips = [];
+    if (q) {
+      chips.push({
+        id: "search",
+        label: "Search",
+        value: q,
+        onRemove: () => {
+          setSearchInput("");
+          void navigate({ search: (prev) => ({ ...prev, q: undefined }) });
+        },
+      });
+    }
+    if (statusFilter !== "all") {
+      chips.push({
+        id: "status",
+        label: "Status",
+        value: statusFilter,
+        onRemove: () => void navigate({ search: (prev) => ({ ...prev, status: undefined }) }),
+      });
+    }
+    chips.push(
+      ...buildRecordFilterChips(filterState, {
+        onUpdate: handleAdvancedFilterChange,
+        capabilities: { salesRep: false, activities: false, price: false },
+      }),
+    );
+    return chips;
+  }, [q, statusFilter, filterState, navigate, handleAdvancedFilterChange]);
 
   function openCreate() {
     setEditing(null);
     setModalOpen(true);
+  }
+
+  function handleSearchSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    void navigate({
+      search: (prev) => ({ ...prev, q: searchInput.trim() || undefined }),
+    });
   }
 
   return (
@@ -99,7 +207,7 @@ function CustomerInquiriesPage() {
         title="Customer Inquiries"
         badge={
           <span className="text-xs font-medium text-muted-foreground tabular-nums">
-            {filteredRows.length}
+            {rows.length}
           </span>
         }
         actions={
@@ -114,7 +222,10 @@ function CustomerInquiriesPage() {
         }
         filters={
           <div className="flex flex-wrap items-center gap-2 w-full">
-            <div className="relative flex-1 min-w-[160px] sm:max-w-[260px]">
+            <form
+              onSubmit={handleSearchSubmit}
+              className="relative w-full basis-full sm:basis-auto sm:flex-1 sm:min-w-[160px] sm:max-w-[260px]"
+            >
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={searchInput}
@@ -123,12 +234,19 @@ function CustomerInquiriesPage() {
                 aria-label="Search customer inquiries"
                 className="h-9 sm:h-8 pl-8 pr-3 text-sm sm:text-xs bg-background/70 border-border/70 w-full"
               />
-            </div>
+            </form>
 
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <Select
+              value={statusFilter}
+              onValueChange={(val) =>
+                void navigate({
+                  search: (prev) => ({ ...prev, status: val === "all" ? undefined : val }),
+                })
+              }
+            >
               <SelectTrigger
                 aria-label="Filter by status"
-                className="h-9 sm:h-8 text-xs px-2.5 bg-background/70 border-border/70 w-[126px] sm:w-[150px] shrink-0"
+                className="h-9 sm:h-8 text-xs px-2.5 bg-background/70 border-border/70 min-w-0 flex-1 sm:flex-none sm:w-[150px]"
               >
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
@@ -148,6 +266,12 @@ function CustomerInquiriesPage() {
               </SelectContent>
             </Select>
 
+            <AdvancedFiltersPopover
+              value={filterState}
+              onChange={handleAdvancedFilterChange}
+              capabilities={{ salesRep: false, activities: false, price: false }}
+            />
+
             <Button
               variant="ghost"
               size="icon"
@@ -162,6 +286,23 @@ function CustomerInquiriesPage() {
         }
       />
 
+      {activeChips.length > 0 && (
+        <FilterChipsBar
+          chips={activeChips}
+          onClearAll={() => {
+            setSearchInput("");
+            void navigate({
+              search: (prev) => ({
+                ...prev,
+                ...serializeRecordFilterSearch(clearRecordFilterState()),
+                q: undefined,
+                status: undefined,
+              }),
+            });
+          }}
+        />
+      )}
+
       <div className="flex-1 min-h-0 overflow-auto p-3 sm:p-6">
         {isError ? (
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-800 dark:text-amber-200">
@@ -171,7 +312,7 @@ function CustomerInquiriesPage() {
           </div>
         ) : isLoading ? (
           <ErpLoadingState />
-        ) : filteredRows.length === 0 ? (
+        ) : rows.length === 0 ? (
           <ErpEmptyState
             icon={ClipboardList}
             title="No customer inquiries found"
@@ -204,7 +345,7 @@ function CustomerInquiriesPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredRows.map((r) => (
+                  {rows.map((r) => (
                     <TableRow
                       key={r.name}
                       className="hover:bg-muted/40 transition-colors cursor-pointer"

@@ -1,4 +1,10 @@
-import { message, proxyRequest, unwrapResourceData, type WorkflowTransition } from "./api";
+import {
+  message,
+  proxyRequest,
+  unwrapResourceData,
+  type FrappeFilterTuple,
+  type WorkflowTransition,
+} from "./api";
 
 export const CUSTOMER_INQUIRY_DOCTYPE = "Customer Inquiry";
 export const DELIVERY_NOTE_DOCTYPE = "Delivery Note";
@@ -50,7 +56,9 @@ export async function applyErpWorkflow<T>(
       action,
     },
   });
-  const res = await proxyRequest(`api/resource/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}`);
+  const res = await proxyRequest(
+    `api/resource/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}`,
+  );
   return (unwrapResourceData<T>(res) ?? {}) as T;
 }
 
@@ -91,7 +99,10 @@ export interface CustomerInquiryRecord {
   [key: string]: unknown;
 }
 
-export async function listCustomerInquiries(search = ""): Promise<CustomerInquiryRecord[]> {
+export async function listCustomerInquiries(
+  search = "",
+  filters: FrappeFilterTuple[] = [],
+): Promise<CustomerInquiryRecord[]> {
   const query = new URLSearchParams({
     fields: JSON.stringify([
       "name",
@@ -108,6 +119,9 @@ export async function listCustomerInquiries(search = ""): Promise<CustomerInquir
     limit_page_length: "200",
     order_by: "modified desc",
   });
+  if (filters.length > 0) {
+    query.set("filters", JSON.stringify(filters));
+  }
   if (search.trim()) {
     query.set(
       "or_filters",
@@ -267,7 +281,10 @@ export interface DeliveryNoteRecord {
   [key: string]: unknown;
 }
 
-export async function listDeliveryNotes(search = ""): Promise<DeliveryNoteRecord[]> {
+export async function listDeliveryNotes(
+  search = "",
+  filters: FrappeFilterTuple[] = [],
+): Promise<DeliveryNoteRecord[]> {
   const query = new URLSearchParams({
     fields: JSON.stringify([
       "name",
@@ -284,6 +301,9 @@ export async function listDeliveryNotes(search = ""): Promise<DeliveryNoteRecord
     limit_page_length: "200",
     order_by: "modified desc",
   });
+  if (filters.length > 0) {
+    query.set("filters", JSON.stringify(filters));
+  }
   if (search.trim()) {
     query.set(
       "or_filters",
@@ -461,7 +481,10 @@ export interface PaymentEntryRecord {
   [key: string]: unknown;
 }
 
-export async function listPaymentEntries(search = ""): Promise<PaymentEntryRecord[]> {
+export async function listPaymentEntries(
+  search = "",
+  filters: FrappeFilterTuple[] = [],
+): Promise<PaymentEntryRecord[]> {
   const query = new URLSearchParams({
     fields: JSON.stringify([
       "name",
@@ -479,6 +502,9 @@ export async function listPaymentEntries(search = ""): Promise<PaymentEntryRecor
     limit_page_length: "200",
     order_by: "modified desc",
   });
+  if (filters.length > 0) {
+    query.set("filters", JSON.stringify(filters));
+  }
   if (search.trim()) {
     query.set(
       "or_filters",
@@ -579,9 +605,7 @@ export async function listCompanyBankAccounts(company: string): Promise<BankAcco
   }
 }
 
-export async function listOutstandingSalesInvoices(
-  customer: string,
-): Promise<
+export async function listOutstandingSalesInvoices(customer: string): Promise<
   Array<{
     name: string;
     posting_date?: string;
@@ -637,9 +661,8 @@ export async function getPaymentAttachments(
       limit_page_length: "100",
     });
     const payload = await proxyRequest(`api/resource/File?${query}`);
-    const data = unwrapResourceData<
-      Array<{ name: string; file_name?: string; file_url?: string }>
-    >(payload);
+    const data =
+      unwrapResourceData<Array<{ name: string; file_name?: string; file_url?: string }>>(payload);
     return Array.isArray(data) ? data : [];
   } catch {
     return [];

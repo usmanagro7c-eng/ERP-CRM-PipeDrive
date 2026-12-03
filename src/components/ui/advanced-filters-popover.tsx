@@ -70,7 +70,7 @@ function parseOptionalNumber(raw: string, integer = false): number | undefined {
 export function AdvancedFiltersPopover({
   value,
   onChange,
-  capabilities = { salesRep: true, activities: true },
+  capabilities = { salesRep: true, activities: true, price: true },
   users = [],
   currencyLabel = "PKR",
   activityCountsLoading = false,
@@ -279,63 +279,64 @@ export function AdvancedFiltersPopover({
           </div>
 
           {/* Price Filter */}
-          <div className="space-y-2 border-t border-border/60 pt-3">
-            <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Price Range ({currencyLabel})
-            </Label>
-            <div className="flex flex-wrap gap-1.5">
-              {PRICE_PRESETS.map((preset) => {
-                const isActive =
-                  draft.minPrice === preset.min && draft.maxPrice === preset.max;
-                return (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() =>
-                      setDraft((d) =>
-                        isActive
-                          ? { ...d, minPrice: undefined, maxPrice: undefined }
-                          : { ...d, minPrice: preset.min, maxPrice: preset.max },
-                      )
+          {capabilities.price !== false && (
+            <div className="space-y-2 border-t border-border/60 pt-3">
+              <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Price Range ({currencyLabel})
+              </Label>
+              <div className="flex flex-wrap gap-1.5">
+                {PRICE_PRESETS.map((preset) => {
+                  const isActive = draft.minPrice === preset.min && draft.maxPrice === preset.max;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() =>
+                        setDraft((d) =>
+                          isActive
+                            ? { ...d, minPrice: undefined, maxPrice: undefined }
+                            : { ...d, minPrice: preset.min, maxPrice: preset.max },
+                        )
+                      }
+                      className={pillClass(isActive)}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <span className="text-[11px] text-muted-foreground">Min ({currencyLabel})</span>
+                  <Input
+                    type="number"
+                    min={0}
+                    placeholder="0"
+                    aria-label="Minimum price"
+                    value={draft.minPrice ?? ""}
+                    onChange={(e) =>
+                      setDraft((d) => ({ ...d, minPrice: parseOptionalNumber(e.target.value) }))
                     }
-                    className={pillClass(isActive)}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <span className="text-[11px] text-muted-foreground">Min ({currencyLabel})</span>
-                <Input
-                  type="number"
-                  min={0}
-                  placeholder="0"
-                  aria-label="Minimum price"
-                  value={draft.minPrice ?? ""}
-                  onChange={(e) =>
-                    setDraft((d) => ({ ...d, minPrice: parseOptionalNumber(e.target.value) }))
-                  }
-                  className="h-8 text-xs"
-                />
-              </div>
-              <div className="space-y-1">
-                <span className="text-[11px] text-muted-foreground">Max ({currencyLabel})</span>
-                <Input
-                  type="number"
-                  min={0}
-                  placeholder="Any"
-                  aria-label="Maximum price"
-                  value={draft.maxPrice ?? ""}
-                  onChange={(e) =>
-                    setDraft((d) => ({ ...d, maxPrice: parseOptionalNumber(e.target.value) }))
-                  }
-                  className="h-8 text-xs"
-                />
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <span className="text-[11px] text-muted-foreground">Max ({currencyLabel})</span>
+                  <Input
+                    type="number"
+                    min={0}
+                    placeholder="Any"
+                    aria-label="Maximum price"
+                    value={draft.maxPrice ?? ""}
+                    onChange={(e) =>
+                      setDraft((d) => ({ ...d, maxPrice: parseOptionalNumber(e.target.value) }))
+                    }
+                    className="h-8 text-xs"
+                  />
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           {/* Sales Representative */}
           {capabilities.salesRep && (
@@ -535,7 +536,13 @@ export function AdvancedFiltersPopover({
         </div>
 
         <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-t border-border bg-muted/20">
-          <Button type="button" variant="ghost" size="sm" onClick={handleReset} className="h-8 text-xs">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={handleReset}
+            className="h-8 text-xs"
+          >
             Clear All
           </Button>
           <Button type="button" size="sm" onClick={handleApply} className="h-8 text-xs px-4">

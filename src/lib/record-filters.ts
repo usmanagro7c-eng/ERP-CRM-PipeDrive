@@ -27,6 +27,7 @@ export interface RecordFilterState {
 export interface RecordFilterCapabilities {
   salesRep?: boolean | undefined;
   activities?: boolean | undefined;
+  price?: boolean | undefined;
 }
 
 export interface RecordFilterConfig {
@@ -43,7 +44,10 @@ export function getAvailableYears(currentYear = new Date().getFullYear(), span =
   return years;
 }
 
-function parseFiniteNum(raw: unknown, opts?: { integer?: boolean; min?: number }): number | undefined {
+function parseFiniteNum(
+  raw: unknown,
+  opts?: { integer?: boolean; min?: number },
+): number | undefined {
   if (raw === undefined || raw === null || raw === "") return undefined;
   const num = Number(raw);
   if (!Number.isFinite(num)) return undefined;
@@ -55,7 +59,11 @@ function parseFiniteNum(raw: unknown, opts?: { integer?: boolean; min?: number }
 export function parseRecordFilterSearch(raw: Record<string, unknown>): RecordFilterState {
   const state: RecordFilterState = {};
 
-  if (raw["yearMode"] === "last_year" || raw["yearMode"] === "this_year" || raw["yearMode"] === "range") {
+  if (
+    raw["yearMode"] === "last_year" ||
+    raw["yearMode"] === "this_year" ||
+    raw["yearMode"] === "range"
+  ) {
     state.yearMode = raw["yearMode"];
   }
   const fromYear = parseFiniteNum(raw["fromYear"], { integer: true, min: 2000 });
@@ -135,11 +143,16 @@ export function clearRecordFilterState(): RecordFilterState {
 
 export function countActiveAdvancedFilters(
   state: RecordFilterState,
-  capabilities: RecordFilterCapabilities = { salesRep: true, activities: true },
+  capabilities: RecordFilterCapabilities = { salesRep: true, activities: true, price: true },
 ): number {
   let count = 0;
   if (state.yearMode) count += 1;
-  if (state.minPrice !== undefined || state.maxPrice !== undefined) count += 1;
+  if (
+    capabilities.price !== false &&
+    (state.minPrice !== undefined || state.maxPrice !== undefined)
+  ) {
+    count += 1;
+  }
   if (capabilities.salesRep && state.rep) count += 1;
   if (state.agingPreset) count += 1;
   if (capabilities.activities && state.activityPreset) count += 1;
@@ -148,9 +161,7 @@ export function countActiveAdvancedFilters(
 
 export function hasActivityFilter(state: RecordFilterState): boolean {
   return Boolean(
-    state.activityPreset ||
-      state.minActivities !== undefined ||
-      state.maxActivities !== undefined,
+    state.activityPreset || state.minActivities !== undefined || state.maxActivities !== undefined,
   );
 }
 
@@ -331,7 +342,7 @@ export function buildRecordFilterChips(
     });
   }
 
-  if (state.minPrice !== undefined || state.maxPrice !== undefined) {
+  if (caps.price !== false && (state.minPrice !== undefined || state.maxPrice !== undefined)) {
     let min = state.minPrice;
     let max = state.maxPrice;
     if (min !== undefined && max !== undefined && min > max) [min, max] = [max, min];

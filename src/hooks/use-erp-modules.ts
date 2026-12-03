@@ -1,6 +1,7 @@
 import { keepPreviousData, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import * as erpApi from "@/lib/erp-modules-api";
+import type { FrappeFilterTuple } from "@/lib/api";
 import { friendlyFrappeError } from "@/lib/frappe-error";
 
 // ---------------------------------------------------------------------------
@@ -9,10 +10,10 @@ import { friendlyFrappeError } from "@/lib/frappe-error";
 
 export const CUSTOMER_INQUIRY_ROOT = "customer-inquiries";
 
-export function customerInquiriesListOptions(search = "") {
+export function customerInquiriesListOptions(search = "", filters: FrappeFilterTuple[] = []) {
   return queryOptions({
-    queryKey: [CUSTOMER_INQUIRY_ROOT, "list", search],
-    queryFn: () => erpApi.listCustomerInquiries(search),
+    queryKey: [CUSTOMER_INQUIRY_ROOT, "list", search, filters],
+    queryFn: () => erpApi.listCustomerInquiries(search, filters),
     placeholderData: keepPreviousData,
   });
 }
@@ -28,8 +29,13 @@ export function customerInquiryDetailOptions(name: string) {
 export function useSaveCustomerInquiry() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ name, values }: { name?: string | undefined; values: Record<string, unknown> }) =>
-      erpApi.saveCustomerInquiry(values, name),
+    mutationFn: ({
+      name,
+      values,
+    }: {
+      name?: string | undefined;
+      values: Record<string, unknown>;
+    }) => erpApi.saveCustomerInquiry(values, name),
     onSuccess: (_doc, vars) => {
       void qc.invalidateQueries({ queryKey: [CUSTOMER_INQUIRY_ROOT] });
       toast.success(vars.name ? "Customer Inquiry updated" : "Customer Inquiry created");
@@ -80,10 +86,10 @@ export function useDeleteCustomerInquiry() {
 
 export const DELIVERY_NOTE_ROOT = "delivery-notes";
 
-export function deliveryNotesListOptions(search = "") {
+export function deliveryNotesListOptions(search = "", filters: FrappeFilterTuple[] = []) {
   return queryOptions({
-    queryKey: [DELIVERY_NOTE_ROOT, "list", search],
-    queryFn: () => erpApi.listDeliveryNotes(search),
+    queryKey: [DELIVERY_NOTE_ROOT, "list", search, filters],
+    queryFn: () => erpApi.listDeliveryNotes(search, filters),
     placeholderData: keepPreviousData,
   });
 }
@@ -99,8 +105,13 @@ export function deliveryNoteDetailOptions(name: string) {
 export function useSaveDeliveryNote() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ name, values }: { name?: string | undefined; values: Record<string, unknown> }) =>
-      erpApi.saveDeliveryNote(values, name),
+    mutationFn: ({
+      name,
+      values,
+    }: {
+      name?: string | undefined;
+      values: Record<string, unknown>;
+    }) => erpApi.saveDeliveryNote(values, name),
     onSuccess: (_doc, vars) => {
       void qc.invalidateQueries({ queryKey: [DELIVERY_NOTE_ROOT] });
       toast.success(vars.name ? "Delivery Note updated" : "Delivery Note created");
@@ -151,10 +162,10 @@ export function useDeleteDeliveryNote() {
 
 export const PAYMENT_ENTRY_ROOT = "payment-entries";
 
-export function paymentEntriesListOptions(search = "") {
+export function paymentEntriesListOptions(search = "", filters: FrappeFilterTuple[] = []) {
   return queryOptions({
-    queryKey: [PAYMENT_ENTRY_ROOT, "list", search],
-    queryFn: () => erpApi.listPaymentEntries(search),
+    queryKey: [PAYMENT_ENTRY_ROOT, "list", search, filters],
+    queryFn: () => erpApi.listPaymentEntries(search, filters),
     placeholderData: keepPreviousData,
   });
 }
@@ -170,8 +181,13 @@ export function paymentEntryDetailOptions(name: string) {
 export function useSavePaymentEntry() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ name, values }: { name?: string | undefined; values: Record<string, unknown> }) =>
-      erpApi.savePaymentEntry(values, name),
+    mutationFn: ({
+      name,
+      values,
+    }: {
+      name?: string | undefined;
+      values: Record<string, unknown>;
+    }) => erpApi.savePaymentEntry(values, name),
     onSuccess: (_doc, vars) => {
       void qc.invalidateQueries({ queryKey: [PAYMENT_ENTRY_ROOT] });
       toast.success(vars.name ? "Payment Entry updated" : "Payment Entry created");

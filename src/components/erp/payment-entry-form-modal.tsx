@@ -1,9 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { CreditCard, Loader2, Maximize2, Minimize2, Paperclip, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Loader2, Maximize2, Minimize2, Paperclip, X } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
-
-import { ErpStatusBadge } from "@/components/erp/erp-list-helpers";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,599 +15,1004 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Textarea } from "@/components/ui/textarea";
-import { customersListOptions } from "@/hooks/use-quotations";
-import { companiesListOptions } from "@/hooks/use-sales-orders";
-import {
-  paymentEntryDetailOptions,
-  useSavePaymentEntry,
-  useSubmitPaymentEntry,
-} from "@/hooks/use-erp-modules";
-import * as api from "@/lib/api";
+import { uploadAttachment } from "@/lib/api";
 import * as erpApi from "@/lib/erp-modules-api";
-import type { PaymentEntryRecord, PaymentEntryReference } from "@/lib/erp-modules-api";
-import { cn } from "@/lib/utils";
+import type {
+  BankAccountMatch,
+  PaymentAttachment,
+  PaymentDestination,
+  PaymentDoctype,
+  PaymentEntryRecord,
+  PaymentFormValues,
+  PaymentListRecord,
+  PaymentRecord,
+  PaymentRoutingRecord,
+  PaymentWorkflowTransition,
+} from "@/lib/erp-modules-api";
+import {
+  companyBankAccountsOptions,
+  paymentAttachmentsOptions,
+  paymentOptionsQueryOptions,
+  paymentWorkflowTransitionsOptions,
+  useApplyPaymentWorkflow,
+  useSavePaymentDocument,
+  useSubmitPaymentDocument,
+} from "@/hooks/use-erp-modules";
 
-interface PaymentEntryFormModalProps {
+interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  paymentEntry?: PaymentEntryRecord | null;
+  paymentEntry?: PaymentEntryRecord | PaymentListRecord | null;
+  paymentDoctype?: PaymentDoctype;
 }
 
-export function PaymentEntryFormModal({
-  open,
-  onOpenChange,
-  paymentEntry,
-}: PaymentEntryFormModalProps) {
-  const { data: customers = [] } = useQuery(customersListOptions());
-  const { data: companies = [] } = useQuery(companiesListOptions());
-  const { data: modesOfPayment = [] } = useQuery({
-    queryKey: ["erp", "modes-of-payment"],
-    queryFn: erpApi.listBankModesOfPayment,
-    staleTime: 30 * 60 * 1000,
-    enabled: open,
-  });
+function today(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
-  const peName = paymentEntry?.name || "";
-  const { data: fullPe, isLoading } = useQuery({
-    ...paymentEntryDetailOptions(peName),
-    enabled: Boolean(open && peName),
-  });
-  const activeDoc = fullPe || paymentEntry;
-  const readOnly = Boolean(activeDoc && activeDoc.docstatus !== 0);
+function errText(cause: unknown): string {
+  return cause instanceof Error ? cause.message : "Unexpected error.";
+}
 
-  const saveMutation = useSavePaymentEntry();
-  const submitMutation = useSubmitPaymentEntry();
+function accountNumberOf(match: BankAccountMatch | null): string {
+  return match?.bank_account_no || match?.iban || "";
+}
 
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [paymentType, setPaymentType] = useState<"Receive" | "Pay">("Receive");
-  const [company, setCompany] = useState("");
-  const [postingDate, setPostingDate] = useState("");
-  const [modeOfPayment, setModeOfPayment] = useState("");
-  const [customer, setCustomer] = useState("");
-  const [bankAccount, setBankAccount] = useState("");
-  const [paidAmount, setPaidAmount] = useState("0");
-  const [referenceNo, setReferenceNo] = useState("");
-  const [referenceDate, setReferenceDate] = useState("");
-  const [remarks, setRemarks] = useState("");
-  const [references, setReferences] = useState<PaymentEntryReference[]>([]);
-  const [uploadFiles, setUploadFiles] = useState<File[]>([]);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const wasOpenRef = useRef(false);
-  const hydratedKeyRef = useRef<string | null>(null);
-  const savedDraftNameRef = useRef<string | null>(null);
+function valuesFromRecord(
+  doctype: PaymentDoctype,
+  record: PaymentRecord,
+  match: BankAccountMatch | null,
+  options: erpApi.PaymentOptions | null,
+): PaymentFormValues {
+  const customerName = (customer: string) =>
+    options?.customers.find((c) => c.name === customer)?.customer_name || customer;
+  if (doctype === "Payment Entry") {
+    const e = record as PaymentEntryRecord;
+    return {
+      destination: "company",
+      company: e.company || "",
+      customer: e.party || "",
+      customerName: e.party_name || customerName(e.party || ""),
+      modeOfPayment: e.mode_of_payment ?? "",
+      accountNo: accountNumberOf(match),
+      amount: e.paid_amount == null ? "" : String(e.paid_amount),
+      referenceNo: e.reference_no ?? "",
+      referenceDate: e.reference_date ?? "",
+    };
+  }
+  const r = record as PaymentRoutingRecord;
+  return {
+    destination: "third-party",
+    company: r.company || "",
+    customer: r.party_1 ?? "",
+    customerName: customerName(r.party_1 ?? ""),
+    modeOfPayment: r.mode_of_payment ?? "",
+    accountNo: accountNumberOf(match),
+    amount: r.paid_amount_1 == null ? "" : String(r.paid_amount_1),
+    referenceNo: r.reference_no_1 ?? "",
+    referenceDate: r.reference_date_1 ?? "",
+  };
+}
 
-  const { data: bankAccounts = [] } = useQuery({
-    queryKey: ["erp", "bank-accounts", company],
-    queryFn: () => erpApi.listCompanyBankAccounts(company),
-    enabled: Boolean(open && company),
-  });
+export function PaymentEntryFormModal({ open, onOpenChange, paymentEntry, paymentDoctype }: Props) {
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [options, setOptions] = useState<erpApi.PaymentOptions | null>(null);
+  const [values, setValues] = useState<PaymentFormValues>(erpApi.emptyPaymentForm());
+  const [record, setRecord] = useState<PaymentRecord | null>(null);
+  const [recordDoctype, setRecordDoctype] = useState<PaymentDoctype | null>(null);
+  const [accountMatch, setAccountMatch] = useState<BankAccountMatch | null>(null);
+  const [accountChecking, setAccountChecking] = useState(false);
+  const [accountError, setAccountError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [workflowError, setWorkflowError] = useState("");
+  const [transitions, setTransitions] = useState<PaymentWorkflowTransition[]>([]);
+  const [transitionsLoading, setTransitionsLoading] = useState(false);
+  const [customerOpen, setCustomerOpen] = useState(false);
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [attachments, setAttachments] = useState<PaymentAttachment[]>([]);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [attaching, setAttaching] = useState(false);
+  const [attachmentError, setAttachmentError] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
+  const savedNameRef = useRef<string | null>(null);
 
-  const { data: outstandingInvoices = [] } = useQuery({
-    queryKey: ["erp", "outstanding-invoices", customer],
-    queryFn: () => erpApi.listOutstandingSalesInvoices(customer),
-    enabled: Boolean(open && customer && !readOnly),
-  });
-
-  const { data: existingAttachments = [] } = useQuery({
-    queryKey: ["erp", "payment-attachments", peName],
-    queryFn: () => erpApi.getPaymentAttachments(peName),
-    enabled: Boolean(open && peName),
-  });
-
+  const optionsQuery = useQuery({ ...paymentOptionsQueryOptions(), enabled: open });
   useEffect(() => {
-    if (!open) {
-      wasOpenRef.current = false;
-      hydratedKeyRef.current = null;
-      savedDraftNameRef.current = null;
-      return;
-    }
+    if (optionsQuery.data) setOptions(optionsQuery.data);
+  }, [optionsQuery.data]);
 
-    const docKey = fullPe ? `full:${fullPe.name}` : activeDoc ? `base:${activeDoc.name}` : "new";
-    if (wasOpenRef.current && hydratedKeyRef.current === docKey) {
-      return;
-    }
-    wasOpenRef.current = true;
-    hydratedKeyRef.current = docKey;
-    if (paymentEntry?.name) savedDraftNameRef.current = paymentEntry.name;
+  const destination = values.destination;
+  const doctype: PaymentDoctype | null =
+    recordDoctype ?? (destination ? erpApi.paymentDoctypeFor(destination) : null);
+  const workflow = doctype ? (options?.workflows[doctype] ?? null) : null;
+  const workflowActive = Boolean(
+    workflow && Number(workflow.is_active) === 1 && workflow.workflow_state_field.trim(),
+  );
+  const docstatus = record?.docstatus ?? 0;
+  const isReadOnly = Boolean(record && docstatus !== 0);
+  const accountCustomer =
+    destination === "company" && accountMatch?.party_type === "Customer" && accountMatch.party
+      ? accountMatch.party
+      : "";
+  const customerReadOnly = isReadOnly || Boolean(accountCustomer);
 
-    const today = new Date().toISOString().split("T")[0]!;
-    setUploadFiles([]);
-    if (activeDoc) {
-      setPaymentType((activeDoc.payment_type as "Receive" | "Pay") || "Receive");
-      setCompany(activeDoc.company || companies[0]?.name || "");
-      setPostingDate(activeDoc.posting_date || today);
-      setModeOfPayment(activeDoc.mode_of_payment || "");
-      setCustomer(activeDoc.party || "");
-      setBankAccount(activeDoc.bank_account || "");
-      setPaidAmount(String(activeDoc.paid_amount ?? 0));
-      setReferenceNo(activeDoc.reference_no || "");
-      setReferenceDate(activeDoc.reference_date || today);
-      setRemarks(activeDoc.remarks || "");
-      setReferences(activeDoc.references || []);
-    } else {
-      setPaymentType("Receive");
-      setCompany(companies[0]?.name || "");
-      setPostingDate(today);
-      setModeOfPayment(modesOfPayment[0] || "");
-      setCustomer("");
-      setBankAccount("");
-      setPaidAmount("0");
-      setReferenceNo("");
-      setReferenceDate(today);
-      setRemarks("");
-      setReferences([]);
-    }
-  }, [open, activeDoc, fullPe, paymentEntry?.name, companies, modesOfPayment]);
+  const companyAccountsQuery = useQuery({
+    ...companyBankAccountsOptions(values.company),
+    enabled: open && destination === "company" && Boolean(values.company),
+  });
 
-  useEffect(() => {
-    if (!open || activeDoc) return;
-    if (!company && companies[0]?.name) setCompany(companies[0].name);
-    if (!modeOfPayment && modesOfPayment[0]) setModeOfPayment(modesOfPayment[0]);
-  }, [open, activeDoc, company, modeOfPayment, companies, modesOfPayment]);
+  const modeChoices = useMemo(() => {
+    const available = (options?.modesOfPayment ?? [])
+      .filter((m) => Boolean(m.defaultAccounts[values.company]))
+      .map((m) => m.name);
+    return values.modeOfPayment && !available.includes(values.modeOfPayment)
+      ? [values.modeOfPayment, ...available]
+      : available;
+  }, [options?.modesOfPayment, values.company, values.modeOfPayment]);
 
-  function toggleInvoiceAllocation(inv: {
-    name: string;
-    outstanding_amount?: number;
-    grand_total?: number;
-  }) {
-    const exists = references.some((r) => r.reference_name === inv.name);
-    if (exists) {
-      setReferences((curr) => curr.filter((r) => r.reference_name !== inv.name));
-    } else {
-      const alloc = Number(inv.outstanding_amount ?? inv.grand_total ?? 0);
-      setReferences((curr) => [
-        ...curr,
-        {
-          reference_doctype: "Sales Invoice",
-          reference_name: inv.name,
-          total_amount: Number(inv.grand_total ?? alloc),
-          outstanding_amount: alloc,
-          allocated_amount: alloc,
-        },
-      ]);
-      if (Number(paidAmount) === 0) {
-        setPaidAmount(String(alloc));
-      }
+  const filteredCustomers = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    return (options?.customers ?? []).filter((c) => {
+      const name = c.customer_name || c.name;
+      return !q || name.toLowerCase().includes(q) || c.name.toLowerCase().includes(q);
+    });
+  }, [customerSearch, options?.customers]);
+
+  const saveMutation = useSavePaymentDocument();
+  const submitMutation = useSubmitPaymentDocument();
+  const workflowMutation = useApplyPaymentWorkflow();
+
+  async function showRecord(
+    target: PaymentDoctype,
+    saved: PaymentRecord,
+    loadedOptions: erpApi.PaymentOptions | null,
+  ) {
+    const match =
+      target === "Payment Entry"
+        ? await erpApi.getEntryBankAccount(saved as PaymentEntryRecord)
+        : await erpApi.getRoutingBankAccount(saved as PaymentRoutingRecord);
+    setRecord(saved);
+    setRecordDoctype(target);
+    setAccountMatch(match);
+    setAccountError("");
+    setValues(valuesFromRecord(target, saved, match, loadedOptions));
+    savedNameRef.current = saved.name;
+  }
+
+  async function refreshAttachments(target: PaymentDoctype, savedName: string) {
+    try {
+      setAttachments(await erpApi.getPaymentAttachments(target, savedName));
+    } catch (cause) {
+      setAttachmentError(`Could not load attachments: ${errText(cause)}`);
     }
   }
 
-  async function handleSave(shouldSubmit = false) {
-    if (!customer) {
-      toast.error("Please select a customer");
-      return;
-    }
-    const amt = Number(paidAmount);
-    if (!Number.isFinite(amt) || amt <= 0) {
-      toast.error("Please enter a valid paid amount");
-      return;
-    }
-
-    const selectedBank = bankAccounts.find((b) => b.name === bankAccount);
-    const selectedCompany = companies.find((c) => c.name === company);
-    const companyCurrency = selectedCompany?.default_currency || "PKR";
-    const defaultCashOrBank =
-      selectedBank?.account ||
-      selectedCompany?.default_bank_account ||
-      selectedCompany?.default_cash_account ||
-      undefined;
-
-    const payload: Record<string, unknown> = {
-      payment_type: paymentType,
-      posting_date: postingDate,
-      company,
-      mode_of_payment: modeOfPayment || undefined,
-      party_type: "Customer",
-      party: customer,
-      bank_account: bankAccount || undefined,
-      ...(paymentType === "Receive"
-        ? {
-            ...(selectedCompany?.default_receivable_account
-              ? {
-                  paid_from: selectedCompany.default_receivable_account,
-                  paid_from_account_currency: companyCurrency,
-                }
-              : {}),
-            ...(defaultCashOrBank
-              ? {
-                  paid_to: defaultCashOrBank,
-                  paid_to_account_currency: companyCurrency,
-                }
-              : {}),
-          }
-        : {
-            ...(defaultCashOrBank
-              ? {
-                  paid_from: defaultCashOrBank,
-                  paid_from_account_currency: companyCurrency,
-                }
-              : {}),
-            ...(selectedCompany?.default_payable_account
-              ? {
-                  paid_to: selectedCompany.default_payable_account,
-                  paid_to_account_currency: companyCurrency,
-                }
-              : {}),
-          }),
-      paid_amount: amt,
-      received_amount: amt,
-      source_exchange_rate: 1,
-      target_exchange_rate: 1,
-      reference_no: referenceNo || undefined,
-      reference_date: referenceDate || undefined,
-      remarks: remarks || undefined,
-      references: references.length > 0 ? references : undefined,
-    };
-
-    if (shouldSubmit) setIsSubmitting(true);
+  async function refreshTransitions(target: PaymentDoctype, savedName: string) {
+    setTransitionsLoading(true);
+    setWorkflowError("");
     try {
-      const saved = await saveMutation.mutateAsync({
-        name: paymentEntry?.name || savedDraftNameRef.current || undefined,
-        values: payload,
-      });
-      if (saved?.name) savedDraftNameRef.current = saved.name;
-      if (saved?.name && uploadFiles.length > 0) {
-        try {
-          for (const f of uploadFiles) {
-            await api.uploadAttachment({
-              file: f,
-              doctype: erpApi.PAYMENT_ENTRY_DOCTYPE,
-              docname: saved.name,
-            });
-          }
-          setUploadFiles([]);
-        } catch (err) {
-          toast.error(
-            err instanceof Error
-              ? `Attachment upload failed: ${err.message}`
-              : "Attachment upload failed",
-          );
+      setTransitions(await erpApi.getPaymentWorkflowTransitions(target, savedName));
+    } catch (cause) {
+      setWorkflowError(`Could not load workflow actions: ${errText(cause)}`);
+    } finally {
+      setTransitionsLoading(false);
+    }
+  }
+  const entryRecordDoctype =
+    paymentDoctype ||
+    (paymentEntry && "doctype" in paymentEntry
+      ? (paymentEntry as PaymentListRecord).doctype
+      : undefined);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    async function init() {
+      setLoading(true);
+      setError("");
+      setMessage("");
+      setWorkflowError("");
+      setAttachmentError("");
+      setPendingFiles([]);
+      setAttachments([]);
+      setTransitions([]);
+      setAccountMatch(null);
+      setAccountError("");
+      savedNameRef.current = null;
+      try {
+        const loaded = options ?? (await erpApi.loadPaymentOptions());
+        if (!active) return;
+        setOptions(loaded);
+        const name = paymentEntry?.name;
+        const targetDoctype: PaymentDoctype = entryRecordDoctype || "Payment Entry";
+        if (!name) {
+          setRecord(null);
+          setRecordDoctype(null);
+          setValues({
+            ...erpApi.emptyPaymentForm(),
+            company: loaded.companies.length === 1 ? (loaded.companies[0]?.name ?? "") : "",
+          });
           return;
         }
+        const loadedRecord = await erpApi.getPaymentDocument<PaymentRecord>(targetDoctype, name);
+        if (!active) return;
+        const customer =
+          targetDoctype === "Payment Entry"
+            ? (loadedRecord as PaymentEntryRecord).party
+            : ((loadedRecord as PaymentRoutingRecord).party_1 ?? "");
+        if (customer && !loaded.customers.some((c) => c.name === customer)) {
+          const customerName =
+            targetDoctype === "Payment Entry"
+              ? ((loadedRecord as PaymentEntryRecord).party_name ?? customer)
+              : customer;
+          loaded.customers.push({ name: customer, customer_name: customerName });
+          setOptions({ ...loaded, customers: [...loaded.customers] });
+        }
+        await showRecord(targetDoctype, loadedRecord, loaded);
+        if (!active) return;
+        await refreshAttachments(targetDoctype, name);
+        if (!active) return;
+        const wf = loaded.workflows[targetDoctype];
+        if (
+          wf &&
+          Number(wf.is_active) === 1 &&
+          wf.workflow_state_field.trim() &&
+          Number(loadedRecord.docstatus) !== 2
+        ) {
+          await refreshTransitions(targetDoctype, name);
+        }
+      } catch (cause) {
+        if (active) setError(`Could not load payment: ${errText(cause)}`);
+      } finally {
+        if (active) setLoading(false);
       }
-      if (shouldSubmit && saved?.name) {
-        await submitMutation.mutateAsync(saved.name);
-      }
-      onOpenChange(false);
-    } catch {
-      // handled in hooks
-    } finally {
-      setIsSubmitting(false);
+    }
+    void init();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, paymentEntry?.name, entryRecordDoctype]);
+
+  function setField<K extends keyof PaymentFormValues>(field: K, value: PaymentFormValues[K]) {
+    setValues((c) => ({ ...c, [field]: value }));
+  }
+
+  function setDestination(value: PaymentDestination) {
+    setValues((c) => ({ ...c, destination: value, accountNo: "" }));
+    setAccountMatch(null);
+    setAccountError("");
+    setError("");
+    setMessage("");
+  }
+
+  function setCompany(company: string) {
+    setValues((c) => ({ ...c, company, modeOfPayment: "", accountNo: "" }));
+    setAccountMatch(null);
+    setAccountError("");
+  }
+
+  function selectCompanyAccount(accountName: string) {
+    const match = (companyAccountsQuery.data ?? []).find((a) => a.name === accountName) ?? null;
+    setAccountMatch(match);
+    setAccountError("");
+    setField("accountNo", match?.bank_account_no || match?.iban || "");
+    if (match?.party_type === "Customer" && match.party) {
+      const c = options?.customers.find((x) => x.name === match.party);
+      setValues((cur) => ({
+        ...cur,
+        customer: match.party!,
+        customerName: c?.customer_name || match.party!,
+      }));
     }
   }
 
-  const isBusy = saveMutation.isPending || submitMutation.isPending || isSubmitting || isLoading;
+  async function checkAccount(): Promise<BankAccountMatch | null> {
+    if (!destination) return null;
+    const accountNo = values.accountNo.trim();
+    if (
+      accountMatch &&
+      (accountMatch.bank_account_no === accountNo ||
+        accountMatch.iban === accountNo ||
+        accountMatch.name === accountNo)
+    ) {
+      const problem = erpApi.paymentBankAccountProblem(accountMatch, destination, values.company);
+      setAccountError(problem);
+      return problem ? null : accountMatch;
+    }
+    setAccountMatch(null);
+    setAccountError("");
+    if (!accountNo) return null;
+    setAccountChecking(true);
+    try {
+      const match = await erpApi.lookupBankAccount(accountNo);
+      if (destination === "company" && match.party_type === "Customer" && match.party) {
+        const c = options?.customers.find((x) => x.name === match.party);
+        setValues((cur) => ({
+          ...cur,
+          customer: match.party!,
+          customerName: c?.customer_name || match.party!,
+        }));
+      }
+      const problem = erpApi.paymentBankAccountProblem(match, destination, values.company);
+      setAccountMatch(match);
+      setAccountError(problem);
+      return problem ? null : match;
+    } catch (cause) {
+      setAccountError(errText(cause));
+      return null;
+    } finally {
+      setAccountChecking(false);
+    }
+  }
+
+  async function uploadFiles(target: PaymentDoctype, savedName: string, files: File[]) {
+    const failed: string[] = [];
+    for (const file of files) {
+      try {
+        await uploadAttachment({ doctype: target, docname: savedName, file });
+      } catch (cause) {
+        failed.push(`"${file.name}" (${errText(cause)})`);
+      }
+    }
+    await refreshAttachments(target, savedName);
+    return failed.length ? `Could not attach ${failed.join(", ")}.` : "";
+  }
+
+  async function addFiles(files: File[]) {
+    if (!files.length) return;
+    setAttachmentError("");
+    if (!record || !doctype) {
+      setPendingFiles((c) => [...c, ...files]);
+      return;
+    }
+    setAttaching(true);
+    try {
+      setAttachmentError(await uploadFiles(doctype, record.name, files));
+    } finally {
+      setAttaching(false);
+    }
+  }
+
+  async function completeSave(submit: boolean, workflowAction = false, existingAction?: string) {
+    if (loading || saving || isReadOnly) return;
+    setError("");
+    setMessage("");
+    if (!destination) {
+      setError("Select Payment Destination.");
+      return;
+    }
+    const target = erpApi.paymentDoctypeFor(destination);
+    if (
+      !values.company ||
+      !values.customer ||
+      !values.modeOfPayment ||
+      !values.accountNo.trim() ||
+      !values.amount.trim() ||
+      !values.referenceNo.trim() ||
+      !values.referenceDate
+    ) {
+      setError(
+        "Complete required fields: customer, mode of payment, account number, amount, reference no, reference date.",
+      );
+      return;
+    }
+    const amount = Number(values.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setError("Enter an amount greater than zero.");
+      return;
+    }
+    const mode = options?.modesOfPayment.find((m) => m.name === values.modeOfPayment);
+    const modeAccount = mode?.defaultAccounts[values.company];
+    if (!mode || !modeAccount) {
+      setError(`Select a bank mode of payment set up for ${values.company}.`);
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const match = destination === "company" ? accountMatch : await checkAccount();
+      const finalMatch = match ?? accountMatch;
+      if (!finalMatch) {
+        setError("Enter a valid account number before saving.");
+        return;
+      }
+      const problem = erpApi.paymentBankAccountProblem(finalMatch, destination, values.company);
+      if (problem) {
+        setError(problem);
+        return;
+      }
+
+      const referenceNo = values.referenceNo.trim();
+      const postingDate = (record?.posting_date as string | undefined) || today();
+      const document: Record<string, unknown> =
+        target === "Payment Entry"
+          ? {
+              doctype: target,
+              company: values.company,
+              posting_date: postingDate,
+              payment_type: "Receive",
+              party_type: "Customer",
+              party: values.customer,
+              mode_of_payment: mode.name,
+              bank_account: finalMatch.name,
+              paid_from: null,
+              paid_to: finalMatch.account,
+              paid_amount: amount,
+              received_amount: amount,
+              reference_no: referenceNo,
+              reference_date: values.referenceDate,
+            }
+          : {
+              doctype: target,
+              company: values.company,
+              posting_date: postingDate,
+              mode_of_payment: mode.name,
+              account_no: modeAccount,
+              payment_type_1: "Receive",
+              party_type_1: "Customer",
+              party_1: values.customer,
+              payment_type_2: "Pay",
+              party_type_2: finalMatch.party_type,
+              party_2: finalMatch.party,
+              paid_amount_1: amount,
+              paid_amount_2: amount,
+              received_amount_1: null,
+              received_amount_2: null,
+              exchange_rate_1: null,
+              exchange_rate_2: null,
+              base_amount_1: null,
+              base_amount_2: null,
+              payment_account_1: null,
+              payment_account_2: null,
+              paid_account_currency_1: null,
+              paid_account_currency_2: null,
+              reference_no_1: referenceNo,
+              reference_date_1: values.referenceDate,
+              reference_no_2: referenceNo,
+              reference_date_2: values.referenceDate,
+            };
+
+      let saved = await saveMutation.mutateAsync({
+        doctype: target,
+        name: record?.name,
+        values: document,
+      });
+      let submitError = "";
+      if (pendingFiles.length) {
+        const uploadError = await uploadFiles(target, saved.name, pendingFiles);
+        setPendingFiles([]);
+        if (uploadError) {
+          submitError =
+            submit || workflowAction
+              ? `Draft saved, but not submitted because attachment failed. ${uploadError}`
+              : `Draft saved, but attachment failed. ${uploadError}`;
+        }
+      }
+      if (!submitError && workflowAction) {
+        const action =
+          existingAction ??
+          (await erpApi.getPaymentWorkflowTransitions(target, saved.name))[0]?.action;
+        if (!action) throw new Error(`No workflow action available for this ${target}.`);
+        try {
+          saved = await erpApi.applyPaymentWorkflow(target, saved.name, action);
+        } catch (cause) {
+          saved = await erpApi.getPaymentDocument(target, saved.name);
+          submitError = `Draft saved, but workflow action failed: ${errText(cause)}`;
+        }
+      } else if (!submitError && submit) {
+        try {
+          saved = await erpApi.submitPaymentDocument(saved);
+        } catch (cause) {
+          saved = await erpApi.getPaymentDocument(target, saved.name);
+          submitError = `Draft saved, but submit failed: ${errText(cause)}`;
+        }
+      }
+      await showRecord(target, saved, options);
+      setError(submitError);
+      setMessage(
+        submitError
+          ? `${target} ${saved.name} remains a draft.`
+          : submit
+            ? `${target} ${saved.name} submitted successfully.`
+            : workflowAction
+              ? `${target} ${saved.name} workflow action completed.`
+              : `${target} ${saved.name} saved successfully.`,
+      );
+      if (workflowActive && saved.docstatus !== 2) await refreshTransitions(target, saved.name);
+      else setTransitions([]);
+    } catch (cause) {
+      setError(errText(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function runWorkflowAction(action: string) {
+    if (!record || !doctype || saving) return;
+    setSaving(true);
+    setError("");
+    setMessage("");
+    setWorkflowError("");
+    try {
+      const updated = await erpApi.applyPaymentWorkflow<PaymentRecord>(
+        doctype,
+        record.name,
+        action,
+      );
+      await showRecord(doctype, updated, options);
+      setMessage(`${doctype} ${updated.name}: ${action} completed.`);
+      await refreshTransitions(doctype, updated.name);
+    } catch (cause) {
+      setWorkflowError(`Could not apply workflow action: ${errText(cause)}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const statusLabel = record ? erpApi.paymentDocumentStatus(record, workflow) : "New";
+  const routing = recordDoctype === "Payment Routing" ? (record as PaymentRoutingRecord) : null;
+  const linkedEntries = [routing?.payment_entry_1, routing?.payment_entry_2].filter(
+    (v): v is string => Boolean(v),
+  );
+
+  const title = record ? `${doctype} ${record.name}` : "New Payment Entry";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        showCloseButton={false}
-        className={cn(
-          "p-0 overflow-hidden flex flex-col border border-border bg-card shadow-2xl",
-          isFullscreen
-            ? "w-screen h-screen max-w-none max-h-none rounded-none"
-            : "w-[96vw] sm:max-w-4xl max-h-[92vh] rounded-xl",
-        )}
+        className={
+          isExpanded
+            ? "!left-0 !top-0 !h-[100dvh] !w-[100vw] !max-w-[100vw] !translate-x-0 !translate-y-0 !rounded-none sm:!left-0 sm:!top-0 sm:!h-[100dvh] sm:!w-[100vw] sm:!max-w-[100vw] sm:!translate-x-0 sm:!translate-y-0 sm:!rounded-none"
+            : "sm:max-w-4xl max-h-[95dvh] overflow-hidden p-0"
+        }
       >
-        <div className="flex items-center justify-between px-4 sm:px-5 pt-4 pb-3 border-b border-border/60 gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex size-7 items-center justify-center rounded-md bg-muted/60 text-foreground shrink-0">
-              <CreditCard className="size-4 text-muted-foreground" />
-            </div>
-            <DialogTitle className="text-base font-semibold truncate">
-              {activeDoc ? `Payment Entry: ${activeDoc.name}` : "New Payment Entry"}
-            </DialogTitle>
-            {activeDoc && (
-              <ErpStatusBadge
-                status={activeDoc.workflow_state || activeDoc.status}
-                docstatus={activeDoc.docstatus}
-              />
-            )}
-          </div>
-          <div className="flex items-center gap-1">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={() => setIsFullscreen((p) => !p)}
-              className="size-7"
-            >
-              {isFullscreen ? (
-                <Minimize2 className="size-3.5" />
-              ) : (
-                <Maximize2 className="size-3.5" />
-              )}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={() => onOpenChange(false)}
-              className="size-7"
-            >
-              <X className="size-4" />
-            </Button>
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Payment Type</Label>
-              <Select
-                value={paymentType}
-                disabled={readOnly}
-                onValueChange={(v) => setPaymentType(v as "Receive" | "Pay")}
-              >
-                <SelectTrigger className="h-8 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Receive" className="text-xs">
-                    Receive
-                  </SelectItem>
-                  <SelectItem value="Pay" className="text-xs">
-                    Pay
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label className="text-xs text-muted-foreground">
-                Customer <span className="text-destructive">*</span>
-              </Label>
-              <Select value={customer} onValueChange={setCustomer} disabled={readOnly}>
-                <SelectTrigger className="h-8 text-xs">
-                  <SelectValue placeholder="Select customer..." />
-                </SelectTrigger>
-                <SelectContent className="max-h-60">
-                  {customers.map((c) => (
-                    <SelectItem key={c.name} value={c.name} className="text-xs">
-                      {c.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Posting Date</Label>
-              <Input
-                type="date"
-                value={postingDate}
-                disabled={readOnly}
-                onChange={(e) => setPostingDate(e.target.value)}
-                className="h-8 text-xs"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Company</Label>
-              <Select value={company} onValueChange={setCompany} disabled={readOnly}>
-                <SelectTrigger className="h-8 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {companies.map((c) => (
-                    <SelectItem key={c.name} value={c.name} className="text-xs">
-                      {c.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Mode of Payment</Label>
-              <Select
-                value={modeOfPayment || "__none__"}
-                disabled={readOnly}
-                onValueChange={(v) => setModeOfPayment(v === "__none__" ? "" : v)}
-              >
-                <SelectTrigger className="h-8 text-xs">
-                  <SelectValue placeholder="Select mode..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none__" className="text-xs text-muted-foreground">
-                    — None —
-                  </SelectItem>
-                  {modesOfPayment.map((m) => (
-                    <SelectItem key={m} value={m} className="text-xs">
-                      {m}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Bank Account</Label>
-              <Select
-                value={bankAccount || "__none__"}
-                disabled={readOnly}
-                onValueChange={(v) => setBankAccount(v === "__none__" ? "" : v)}
-              >
-                <SelectTrigger className="h-8 text-xs">
-                  <SelectValue placeholder="Select bank account..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none__" className="text-xs text-muted-foreground">
-                    — None —
-                  </SelectItem>
-                  {bankAccounts.map((b) => (
-                    <SelectItem key={b.name} value={b.name} className="text-xs">
-                      {b.account_name || b.name} {b.bank_account_no ? `(${b.bank_account_no})` : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">
-                Amount <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                type="number"
-                min="0"
-                step="any"
-                disabled={readOnly}
-                value={paidAmount}
-                onChange={(e) => setPaidAmount(e.target.value)}
-                className="h-8 text-xs"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Cheque / Reference No</Label>
-              <Input
-                value={referenceNo}
-                disabled={readOnly}
-                onChange={(e) => setReferenceNo(e.target.value)}
-                placeholder="Transaction / Cheque #"
-                className="h-8 text-xs"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Reference Date</Label>
-              <Input
-                type="date"
-                value={referenceDate}
-                disabled={readOnly}
-                onChange={(e) => setReferenceDate(e.target.value)}
-                className="h-8 text-xs"
-              />
-            </div>
-          </div>
-
-          {/* Outstanding Invoices */}
-          {!readOnly && outstandingInvoices.length > 0 && (
-            <div className="space-y-2 rounded-lg border border-border/60 p-3">
-              <Label className="text-xs font-semibold">Outstanding Sales Invoices</Label>
-              <div className="overflow-x-auto">
-                <Table className="min-w-[520px]">
-                  <TableHeader>
-                    <TableRow className="text-[11px]">
-                      <TableHead className="w-[40px]" />
-                      <TableHead>Invoice</TableHead>
-                      <TableHead>Date</TableHead>
-                      <TableHead className="text-right">Outstanding</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {outstandingInvoices.map((inv) => {
-                      const checked = references.some((r) => r.reference_name === inv.name);
-                      return (
-                        <TableRow key={inv.name} className="text-xs">
-                          <TableCell>
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleInvoiceAllocation(inv)}
-                            />
-                          </TableCell>
-                          <TableCell className="font-medium">{inv.name}</TableCell>
-                          <TableCell>{inv.posting_date || "—"}</TableCell>
-                          <TableCell className="text-right tabular-nums">
-                            {inv.currency || "PKR"}{" "}
-                            {Number(inv.outstanding_amount || 0).toLocaleString()}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
+        <div className="flex flex-col h-full max-h-[95dvh]">
+          <div className="flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-6">
+            <div className="min-w-0">
+              <DialogTitle className="truncate text-base font-semibold">{title}</DialogTitle>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <span>{record ? statusLabel : "Record a customer bank payment"}</span>
+                {doctype && <Badge variant="outline">{doctype}</Badge>}
               </div>
             </div>
-          )}
-
-          {/* Attachments & Remarks */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Remarks</Label>
-              <Textarea
-                rows={3}
-                disabled={readOnly}
-                value={remarks}
-                onChange={(e) => setRemarks(e.target.value)}
-                placeholder="Payment notes..."
-                className="text-xs"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label className="text-xs text-muted-foreground flex items-center gap-1.5">
-                <Paperclip className="size-3.5" /> Attachments
-              </Label>
-              {!readOnly && (
-                <Input
-                  type="file"
-                  multiple
-                  onChange={(e) => setUploadFiles(Array.from(e.target.files ?? []))}
-                  className="h-8 text-xs cursor-pointer"
-                />
-              )}
-              {existingAttachments.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {existingAttachments.map((att) => (
-                    <Badge key={att.name} variant="secondary" className="text-[11px]">
-                      {att.file_name || att.name}
-                    </Badge>
-                  ))}
-                </div>
-              )}
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="hidden sm:inline-flex"
+                onClick={() => setIsExpanded((v) => !v)}
+              >
+                {isExpanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+              </Button>
+              <Button type="button" variant="ghost" size="icon" onClick={() => onOpenChange(false)}>
+                <X className="size-4" />
+              </Button>
             </div>
           </div>
-        </div>
 
-        <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 px-4 sm:px-5 py-3 border-t border-border/40">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="w-full sm:w-auto"
-            onClick={() => onOpenChange(false)}
-          >
-            {readOnly ? "Close" : "Cancel"}
-          </Button>
-          {!readOnly && (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-full sm:w-auto"
-                disabled={isBusy}
-                onClick={() => void handleSave(false)}
-              >
-                {saveMutation.isPending && !isSubmitting && (
-                  <Loader2 className="size-3.5 animate-spin mr-1.5" />
+          <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 space-y-5">
+            {loading || optionsQuery.isLoading ? (
+              <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
+                <Loader2 className="mr-2 size-4 animate-spin" />
+                Loading...
+              </div>
+            ) : (
+              <>
+                <section className="space-y-3">
+                  <h3 className="text-sm font-semibold">Payment Destination</h3>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <div className="space-y-1.5">
+                      <Label>Payment Destination *</Label>
+                      <Select
+                        value={destination}
+                        onValueChange={(v) => setDestination(v as PaymentDestination)}
+                        disabled={Boolean(record)}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select destination" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {erpApi.paymentDestinations.map((d) => (
+                            <SelectItem key={d.value} value={d.value}>
+                              {d.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {(options?.companies.length ?? 0) > 1 && (
+                      <div className="space-y-1.5">
+                        <Label>Company *</Label>
+                        <Select
+                          value={values.company}
+                          onValueChange={setCompany}
+                          disabled={isReadOnly || Boolean(record)}
+                        >
+                          <SelectTrigger>
+                            <SelectValue placeholder="Select company" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {(options?.companies ?? []).map((c) => (
+                              <SelectItem key={c.name} value={c.name}>
+                                {c.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+                  </div>
+                </section>
+
+                {destination && (
+                  <>
+                    <section className="space-y-3">
+                      <h3 className="text-sm font-semibold">Payment Details</h3>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        <div className="space-y-1.5">
+                          <Label>Customer *</Label>
+                          <div className="relative">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="w-full justify-between font-normal"
+                              disabled={customerReadOnly}
+                              onClick={() => {
+                                setCustomerOpen((o) => !o);
+                                setCustomerSearch("");
+                              }}
+                            >
+                              <span className="truncate">
+                                {values.customer
+                                  ? values.customerName || values.customer
+                                  : "Select customer..."}
+                              </span>
+                            </Button>
+                            {customerOpen && !customerReadOnly && (
+                              <div className="absolute z-20 mt-1 w-full rounded-md border bg-popover shadow-md">
+                                <div className="p-2 border-b">
+                                  <Input
+                                    autoFocus
+                                    placeholder="Search customers"
+                                    value={customerSearch}
+                                    onChange={(e) => setCustomerSearch(e.target.value)}
+                                  />
+                                </div>
+                                <div className="max-h-56 overflow-auto p-1">
+                                  {filteredCustomers.length ? (
+                                    filteredCustomers.map((c) => (
+                                      <button
+                                        key={c.name}
+                                        type="button"
+                                        className="w-full rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent"
+                                        onClick={() => {
+                                          setValues((cur) => ({
+                                            ...cur,
+                                            customer: c.name,
+                                            customerName: c.customer_name || c.name,
+                                          }));
+                                          setCustomerOpen(false);
+                                          setCustomerSearch("");
+                                        }}
+                                      >
+                                        {c.customer_name || c.name}
+                                      </button>
+                                    ))
+                                  ) : (
+                                    <div className="px-2 py-2 text-sm text-muted-foreground">
+                                      No matching customers.
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <Label>Mode of Payment *</Label>
+                          <Select
+                            value={values.modeOfPayment}
+                            onValueChange={(v) => setField("modeOfPayment", v)}
+                            disabled={isReadOnly}
+                          >
+                            <SelectTrigger>
+                              <SelectValue placeholder="Select mode of payment" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {modeChoices.map((m) => (
+                                <SelectItem key={m} value={m}>
+                                  {m}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          {!isReadOnly && !modeChoices.length && (
+                            <p className="text-xs text-destructive">
+                              No bank mode of payment set up for {values.company || "this company"}.
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <Label>
+                            {destination === "company"
+                              ? "Company Account Number *"
+                              : "Paid Into Account Number *"}
+                          </Label>
+                          {destination === "company" ? (
+                            <Select
+                              value={accountMatch?.name ?? ""}
+                              onValueChange={selectCompanyAccount}
+                              disabled={
+                                isReadOnly || companyAccountsQuery.isLoading || !values.company
+                              }
+                            >
+                              <SelectTrigger>
+                                <SelectValue
+                                  placeholder={
+                                    companyAccountsQuery.isLoading
+                                      ? "Loading accounts..."
+                                      : "Select company account"
+                                  }
+                                />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {(companyAccountsQuery.data ?? []).map((a) => (
+                                  <SelectItem key={a.name} value={a.name}>
+                                    {[a.bank_account_no || a.iban, a.account_name]
+                                      .filter(Boolean)
+                                      .join(" - ") || a.name}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          ) : (
+                            <Input
+                              value={values.accountNo}
+                              disabled={isReadOnly}
+                              placeholder="Enter account number"
+                              onChange={(e) => {
+                                setField("accountNo", e.target.value);
+                                setAccountMatch(null);
+                                setAccountError("");
+                              }}
+                              onBlur={() => void checkAccount()}
+                            />
+                          )}
+                          {accountChecking ? (
+                            <p className="text-xs text-muted-foreground">
+                              Checking account number...
+                            </p>
+                          ) : accountError ? (
+                            <p className="text-xs text-destructive">{accountError}</p>
+                          ) : accountMatch ? (
+                            <p className="text-xs text-emerald-600">
+                              ✓ {erpApi.paymentBankAccountHolder(accountMatch)}
+                            </p>
+                          ) : null}
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <Label>Amount *</Label>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={values.amount}
+                            disabled={isReadOnly}
+                            onChange={(e) => setField("amount", e.target.value)}
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label>Reference No *</Label>
+                          <Input
+                            value={values.referenceNo}
+                            disabled={isReadOnly}
+                            placeholder="Cheque or transaction reference"
+                            onChange={(e) => setField("referenceNo", e.target.value)}
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label>Reference Date *</Label>
+                          <Input
+                            type="date"
+                            value={values.referenceDate}
+                            disabled={isReadOnly}
+                            onChange={(e) => setField("referenceDate", e.target.value)}
+                          />
+                        </div>
+                      </div>
+                    </section>
+
+                    <section className="space-y-3">
+                      <h3 className="text-sm font-semibold">Attachments</h3>
+                      {attachments.length > 0 && (
+                        <ul className="space-y-1 text-sm">
+                          {attachments.map((a) => (
+                            <li key={a.name}>
+                              <a
+                                className="text-primary hover:underline"
+                                href={erpApi.paymentAttachmentDownloadUrl(a)}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                {a.file_name}
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {pendingFiles.length > 0 && (
+                        <ul className="space-y-1 text-sm">
+                          {pendingFiles.map((f, i) => (
+                            <li key={`${f.name}-${i}`} className="flex items-center gap-2">
+                              <span className="truncate">{f.name}</span>
+                              <span className="text-xs text-muted-foreground">
+                                Will attach on save
+                              </span>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 px-2 text-destructive"
+                                disabled={saving}
+                                onClick={() =>
+                                  setPendingFiles((c) => c.filter((_, idx) => idx !== i))
+                                }
+                              >
+                                Remove
+                              </Button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {!attachments.length && !pendingFiles.length && (
+                        <p className="text-sm text-muted-foreground">No attachments yet.</p>
+                      )}
+                      {docstatus !== 2 && (
+                        <>
+                          <input
+                            ref={fileInput}
+                            className="hidden"
+                            type="file"
+                            multiple
+                            onChange={(e) => {
+                              const files = Array.from(e.target.files ?? []);
+                              e.target.value = "";
+                              void addFiles(files);
+                            }}
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={attaching || saving}
+                            onClick={() => fileInput.current?.click()}
+                          >
+                            <Paperclip className="mr-1.5 size-3.5" />
+                            {attaching ? "Attaching..." : "Add attachment"}
+                          </Button>
+                        </>
+                      )}
+                      {attachmentError && (
+                        <p className="text-sm text-destructive">{attachmentError}</p>
+                      )}
+                    </section>
+
+                    {linkedEntries.length > 0 && (
+                      <section className="space-y-2">
+                        <h3 className="text-sm font-semibold">Linked Payment Entries</h3>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-sm">
+                          {linkedEntries.map((entry, i) => (
+                            <div key={entry} className="rounded-md border p-2">
+                              <div className="text-xs text-muted-foreground">
+                                Payment Entry {i + 1}
+                              </div>
+                              <div className="font-medium">{entry}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+                  </>
                 )}
-                {paymentEntry ? "Update Draft" : "Save Draft"}
-              </Button>
-              <Button
-                type="button"
-                variant="contrast"
-                size="sm"
-                className="w-full sm:w-auto"
-                disabled={isBusy}
-                onClick={() => void handleSave(true)}
-              >
-                {isSubmitting && <Loader2 className="size-3.5 animate-spin mr-1.5" />}
-                {paymentEntry ? "Submit" : "Create & Submit"}
-              </Button>
-            </>
-          )}
+
+                {message && (
+                  <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+                    {message}
+                  </div>
+                )}
+                {error && (
+                  <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                    {error}
+                  </div>
+                )}
+                {workflowError && (
+                  <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                    {workflowError}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t px-4 py-3 sm:px-6">
+            {workflowActive ? (
+              <>
+                {!isReadOnly && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={saving || loading}
+                    onClick={() => void completeSave(false)}
+                  >
+                    {saving ? "Saving..." : "Save Draft"}
+                  </Button>
+                )}
+                {transitionsLoading ? (
+                  <Button type="button" disabled>
+                    Loading workflow...
+                  </Button>
+                ) : transitions.length ? (
+                  transitions.map((t) => (
+                    <Button
+                      key={`${t.action}:${t.next_state}`}
+                      type="button"
+                      disabled={saving}
+                      onClick={() =>
+                        isReadOnly
+                          ? void runWorkflowAction(t.action)
+                          : void completeSave(false, true, t.action)
+                      }
+                    >
+                      {saving ? "Applying..." : t.action}
+                    </Button>
+                  ))
+                ) : !record ? (
+                  <Button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void completeSave(false, true)}
+                  >
+                    {saving ? "Saving..." : "Save & Continue"}
+                  </Button>
+                ) : (
+                  <span className="text-sm text-muted-foreground">
+                    No workflow actions currently available.
+                  </span>
+                )}
+              </>
+            ) : docstatus === 0 ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={saving || loading}
+                  onClick={() => void completeSave(false)}
+                >
+                  {saving ? "Saving..." : "Save Draft"}
+                </Button>
+                <Button
+                  type="button"
+                  disabled={saving || loading}
+                  onClick={() => void completeSave(true)}
+                >
+                  {saving ? "Submitting..." : "Submit Payment"}
+                </Button>
+              </>
+            ) : (
+              <span className="text-sm text-muted-foreground">
+                This {doctype ?? "payment"} is {statusLabel.toLowerCase()}.
+              </span>
+            )}
+          </div>
         </div>
       </DialogContent>
     </Dialog>

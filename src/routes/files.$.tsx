@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { frappeApiKey, frappeApiSecret, frappeBaseUrl, jsonResponse } from "@/lib/server-auth";
+import { hasUnsafeSegments } from "@/lib/frappe-proxy";
+import { frappeApiKey, frappeApiSecret, frappeBaseUrl, getSession, jsonResponse } from "@/lib/server-auth";
 
 /**
  * Serves public files stored on the Frappe backend (e.g. attachments) through
@@ -11,8 +12,23 @@ export const Route = createFileRoute("/files/$")({
   server: {
     handlers: {
       GET: async ({ request }) => {
+        const session = await getSession(request);
+        if (!session) {
+          return jsonResponse({ error: "Unauthorized" }, 401);
+        }
+
         const url = new URL(request.url);
         const splat = url.pathname.replace(/^\/files\//, "");
+        let decodedSplat: string;
+        try {
+          decodedSplat = decodeURIComponent(splat);
+        } catch {
+          return jsonResponse({ error: "Invalid file path" }, 400);
+        }
+        if (!splat || hasUnsafeSegments(splat) || hasUnsafeSegments(decodedSplat)) {
+          return jsonResponse({ error: "Invalid file path" }, 400);
+        }
+
         const target = `${frappeBaseUrl()}/files/${splat}${url.search}`;
         const headers: HeadersInit = { Accept: "*/*" };
         const key = frappeApiKey();
@@ -25,7 +41,7 @@ export const Route = createFileRoute("/files/$")({
           }
           const ct = upstream.headers.get("content-type") || "application/octet-stream";
           const buf = await upstream.arrayBuffer();
-          const filename = decodeURIComponent(splat.split("/").pop() ?? "").replace(/"/g, "");
+          const filename = (decodedSplat.split("/").pop() ?? "").replace(/["\r\n]/g, "");
           const outHeaders: Record<string, string> = {
             "Content-Type": ct,
             "Content-Disposition": `inline; filename="${filename}"`,

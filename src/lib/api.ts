@@ -2118,14 +2118,21 @@ export async function getSalesOrderAssignmentOptions(): Promise<{
       })}`,
     ).catch(() => null),
   ]);
-  const rawUsers = usersRes ? (message(usersRes) as Array<Record<string, unknown>> | undefined) : [];
-  const users: AssignmentUserOption[] = Array.isArray(rawUsers)
-    ? rawUsers.map((u) => ({
-        name: String(u["name"] || u["email"] || ""),
-        full_name: String(u["full_name"] || u["name"] || ""),
-        email: typeof u["email"] === "string" ? u["email"] : null,
-      }))
-    : [];
+  const rawUsersMsg = usersRes ? message(usersRes) : [];
+  const rawUsersList: Array<Record<string, unknown>> =
+    Array.isArray(rawUsersMsg) && Array.isArray(rawUsersMsg[0])
+      ? (rawUsersMsg[0] as Array<Record<string, unknown>>)
+      : Array.isArray(rawUsersMsg)
+        ? (rawUsersMsg as Array<Record<string, unknown>>)
+        : [];
+  const users: AssignmentUserOption[] = rawUsersList
+    .filter((u) => u && typeof u === "object" && !Array.isArray(u))
+    .map((u) => ({
+      name: String(u["name"] || u["email"] || ""),
+      full_name: String(u["full_name"] || u["name"] || ""),
+      email: typeof u["email"] === "string" ? u["email"] : null,
+    }))
+    .filter((u) => u.name);
   const rawGroups = groupsRes ? unwrapResourceData<AssignmentUserGroupOption[]>(groupsRes) : [];
   const userGroups = Array.isArray(rawGroups) ? rawGroups : [];
   return { users, userGroups };

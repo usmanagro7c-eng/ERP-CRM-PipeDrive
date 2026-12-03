@@ -63,4 +63,10 @@ describe("applySecurityHeaders", () => {
     // Chrome removed FLoC; the token only produces an "Unrecognized feature" warning.
     expect(policy).not.toContain("interest-cohort");
   });
+
+  it("preserves an existing Content-Security-Policy header such as sandbox", () => {
+    const headers = new Headers({ "Content-Security-Policy": "sandbox" });
+    applySecurityHeaders(headers);
+    expect(headers.get("Content-Security-Policy")).toBe("sandbox");
+  });
 });

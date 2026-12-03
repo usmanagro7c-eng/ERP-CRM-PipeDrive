@@ -52,7 +52,10 @@ export function buildContentSecurityPolicy(options: SecurityHeaderOptions = {}):
 
 /** Add every security header to the given header collection. */
 export function applySecurityHeaders(headers: Headers, options: SecurityHeaderOptions = {}): void {
-  headers.set("Content-Security-Policy", buildContentSecurityPolicy(options));
+  // Preserve route-specific policies such as `sandbox` on proxied HTML/SVG files.
+  if (!headers.has("Content-Security-Policy")) {
+    headers.set("Content-Security-Policy", buildContentSecurityPolicy(options));
+  }
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
     headers.set(name, value);
   }

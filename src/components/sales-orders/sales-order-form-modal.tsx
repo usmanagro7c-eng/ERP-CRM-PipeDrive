@@ -408,10 +408,13 @@ export function SalesOrderFormModal({
     if (calculated) setDueDate(calculated);
   }
 
+  const savedDraftNameRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (!open) {
       wasOpenRef.current = false;
       quotationSyncedRef.current = false;
+      savedDraftNameRef.current = null;
       setTransitions([]);
       return;
     }
@@ -576,7 +579,9 @@ export function SalesOrderFormModal({
     const matchedRate = pickActiveItemPrice(prices, defaultUom, transactionDate);
     if (matchedRate != null) {
       setRows((curr) =>
-        curr.map((r, idx) => (idx === rowIdx ? { ...r, rate: String(matchedRate) } : r)),
+        curr.map((r, idx) =>
+          idx === rowIdx && r.item_code === itemCode ? { ...r, rate: String(matchedRate) } : r,
+        ),
       );
     }
   }
@@ -601,7 +606,11 @@ export function SalesOrderFormModal({
       const matchedRate = pickActiveItemPrice(prices, newUom, transactionDate);
       if (matchedRate != null) {
         setRows((curr) =>
-          curr.map((r, idx) => (idx === rowIdx ? { ...r, rate: String(matchedRate) } : r)),
+          curr.map((r, idx) =>
+            idx === rowIdx && r.item_code === row.item_code && r.uom === newUom
+              ? { ...r, rate: String(matchedRate) }
+              : r,
+          ),
         );
       }
     }
@@ -719,9 +728,10 @@ export function SalesOrderFormModal({
 
     try {
       const created = await saveMutation.mutateAsync({
-        name: order ? order.name : undefined,
+        name: order?.name || savedDraftNameRef.current || undefined,
         values: payload,
       });
+      if (created?.name) savedDraftNameRef.current = created.name;
 
       if (shouldSubmit && created?.name) {
         await submitMutation.mutateAsync(created.name);

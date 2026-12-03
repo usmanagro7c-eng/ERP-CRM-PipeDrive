@@ -336,12 +336,14 @@ export function QuotationFormModal({
 
   const wasOpenRef = useRef(false);
   const dealSyncedRef = useRef(false);
+  const savedDraftNameRef = useRef<string | null>(null);
 
   // Initialize or reset form state when modal opens
   useEffect(() => {
     if (!open) {
       wasOpenRef.current = false;
       dealSyncedRef.current = false;
+      savedDraftNameRef.current = null;
       return;
     }
 
@@ -534,9 +536,10 @@ export function QuotationFormModal({
       };
 
       const result = await saveMutation.mutateAsync({
-        name: quotation?.name,
+        name: quotation?.name || savedDraftNameRef.current || undefined,
         values: payload,
       });
+      if (result?.name) savedDraftNameRef.current = result.name;
 
       const followUps: Array<Promise<unknown>> = [];
       if (crmDeal.trim() && payload["items"]) {

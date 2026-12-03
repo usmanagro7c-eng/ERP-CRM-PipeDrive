@@ -127,6 +127,8 @@ export const READ_ONLY_RESOURCES = new Set([
   "Mode of Payment",
   "Bank Account",
   "Sales Taxes and Charges Template",
+  "Customer Inquiry Item",
+  "Dynamic Link",
 ]);
 
 export const DEFAULT_LINK_TARGETS = new Set([
@@ -189,6 +191,7 @@ export const DEFAULT_LINK_TARGETS = new Set([
   "Transporter List",
   "Mode of Payment",
   "Bank Account",
+  "Dynamic Link",
 ]);
 
 /**
@@ -808,6 +811,7 @@ export const SAFE_READ_ONLY_FIELDS: Record<string, ReadonlySet<string>> = {
   ]),
   "Sales Taxes and Charges Template": new Set(["name", "title", "disabled"]),
   "Currency Exchange": new Set(["name", "from_currency", "to_currency", "exchange_rate", "date"]),
+  "Dynamic Link": new Set(["name", "parent", "parenttype", "link_doctype", "link_name"]),
   Address: new Set([
     "name",
     "address_title",

@@ -80,6 +80,48 @@ export function useDeleteCustomerInquiry() {
   });
 }
 
+export function customerInquiryMetaOptions() {
+  return queryOptions({
+    queryKey: [CUSTOMER_INQUIRY_ROOT, "meta"],
+    queryFn: () => erpApi.getCustomerInquiryMeta(),
+    staleTime: 10 * 60 * 1000,
+  });
+}
+
+export function inquiryUsersOptions() {
+  return queryOptions({
+    queryKey: [CUSTOMER_INQUIRY_ROOT, "users"],
+    queryFn: () => erpApi.listInquiryUsers(),
+    staleTime: 10 * 60 * 1000,
+  });
+}
+
+export function customerInquiryTransitionsOptions(name: string, enabled = true) {
+  return queryOptions({
+    queryKey: [CUSTOMER_INQUIRY_ROOT, "transitions", name],
+    queryFn: () => erpApi.getCustomerInquiryWorkflowTransitions(name),
+    enabled: Boolean(name) && enabled,
+    staleTime: 30 * 1000,
+  });
+}
+
+export function useApplyCustomerInquiryWorkflow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, action }: { name: string; action: string }) =>
+      erpApi.applyErpWorkflow<erpApi.CustomerInquiryRecord>(
+        erpApi.CUSTOMER_INQUIRY_DOCTYPE,
+        name,
+        action,
+      ),
+    onSuccess: (_doc, vars) => {
+      void qc.invalidateQueries({ queryKey: [CUSTOMER_INQUIRY_ROOT] });
+      toast.success(`Workflow action applied: ${vars.action}`);
+    },
+    onError: (err) => toast.error(friendlyFrappeError(err, "Could not apply workflow action")),
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Delivery Notes
 // ---------------------------------------------------------------------------
@@ -157,7 +199,7 @@ export function useDeleteDeliveryNote() {
 }
 
 // ---------------------------------------------------------------------------
-// Payment Entries
+// Payment Entries / Payment Routing
 // ---------------------------------------------------------------------------
 
 export const PAYMENT_ENTRY_ROOT = "payment-entries";
@@ -170,14 +212,149 @@ export function paymentEntriesListOptions(search = "", filters: FrappeFilterTupl
   });
 }
 
-export function paymentEntryDetailOptions(name: string) {
+export function paymentListOptions() {
   return queryOptions({
-    queryKey: [PAYMENT_ENTRY_ROOT, "detail", name],
-    queryFn: () => erpApi.getPaymentEntry(name),
+    queryKey: [PAYMENT_ENTRY_ROOT, "combined-list"],
+    queryFn: () => erpApi.getPaymentsList(),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function paymentOptionsQueryOptions() {
+  return queryOptions({
+    queryKey: [PAYMENT_ENTRY_ROOT, "options"],
+    queryFn: () => erpApi.loadPaymentOptions(),
+    staleTime: 10 * 60 * 1000,
+  });
+}
+
+export function paymentEntryDetailOptions(
+  name: string,
+  doctype: erpApi.PaymentDoctype = "Payment Entry",
+) {
+  return queryOptions({
+    queryKey: [PAYMENT_ENTRY_ROOT, "detail", doctype, name],
+    queryFn: () => erpApi.getPaymentDocument(doctype, name),
     enabled: Boolean(name),
   });
 }
 
+export function paymentWorkflowTransitionsOptions(
+  doctype: erpApi.PaymentDoctype,
+  name: string,
+  enabled = true,
+) {
+  return queryOptions({
+    queryKey: [PAYMENT_ENTRY_ROOT, "transitions", doctype, name],
+    queryFn: () => erpApi.getPaymentWorkflowTransitions(doctype, name),
+    enabled: Boolean(name) && enabled,
+    staleTime: 30 * 1000,
+  });
+}
+
+export function paymentAttachmentsOptions(
+  doctype: erpApi.PaymentDoctype,
+  name: string,
+  enabled = true,
+) {
+  return queryOptions({
+    queryKey: [PAYMENT_ENTRY_ROOT, "attachments", doctype, name],
+    queryFn: () => erpApi.getPaymentAttachments(doctype, name),
+    enabled: Boolean(name) && enabled,
+  });
+}
+
+export function companyBankAccountsOptions(company: string) {
+  return queryOptions({
+    queryKey: [PAYMENT_ENTRY_ROOT, "company-bank-accounts", company],
+    queryFn: () => erpApi.getCompanyBankAccounts(company),
+    enabled: Boolean(company),
+  });
+}
+
+export function useSavePaymentDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      doctype,
+      name,
+      values,
+    }: {
+      doctype: erpApi.PaymentDoctype;
+      name?: string | undefined;
+      values: Record<string, unknown>;
+    }) => erpApi.savePaymentDocument(doctype, values, name),
+    onSuccess: (_doc, vars) => {
+      void qc.invalidateQueries({ queryKey: [PAYMENT_ENTRY_ROOT] });
+      toast.success(vars.name ? `${vars.doctype} updated` : `${vars.doctype} created`);
+    },
+    onError: (err, vars) => toast.error(friendlyFrappeError(err, `Could not save ${vars.doctype}`)),
+  });
+}
+
+export function useSubmitPaymentDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ doctype, doc }: { doctype: erpApi.PaymentDoctype; doc: erpApi.PaymentRecord }) =>
+      erpApi.submitPaymentDocument({ ...doc, doctype } as erpApi.PaymentRecord),
+    onSuccess: (_doc, vars) => {
+      void qc.invalidateQueries({ queryKey: [PAYMENT_ENTRY_ROOT] });
+      toast.success(`${vars.doctype} submitted`);
+    },
+    onError: (err, vars) =>
+      toast.error(friendlyFrappeError(err, `Could not submit ${vars.doctype}`)),
+  });
+}
+
+export function useApplyPaymentWorkflow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      doctype,
+      name,
+      action,
+    }: {
+      doctype: erpApi.PaymentDoctype;
+      name: string;
+      action: string;
+    }) => erpApi.applyPaymentWorkflow(doctype, name, action),
+    onSuccess: (_doc, vars) => {
+      void qc.invalidateQueries({ queryKey: [PAYMENT_ENTRY_ROOT] });
+      toast.success(`Workflow action applied: ${vars.action}`);
+    },
+    onError: (err) => toast.error(friendlyFrappeError(err, "Could not apply workflow action")),
+  });
+}
+
+export function useCancelPaymentDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ doctype, name }: { doctype: erpApi.PaymentDoctype; name: string }) =>
+      erpApi.cancelPaymentDocument(doctype, name),
+    onSuccess: (_doc, vars) => {
+      void qc.invalidateQueries({ queryKey: [PAYMENT_ENTRY_ROOT] });
+      toast.success(`${vars.doctype} cancelled`);
+    },
+    onError: (err, vars) =>
+      toast.error(friendlyFrappeError(err, `Could not cancel ${vars.doctype}`)),
+  });
+}
+
+export function useDeletePaymentDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ doctype, name }: { doctype: erpApi.PaymentDoctype; name: string }) =>
+      erpApi.deletePaymentDocument(doctype, name),
+    onSuccess: (_doc, vars) => {
+      void qc.invalidateQueries({ queryKey: [PAYMENT_ENTRY_ROOT] });
+      toast.success(`${vars.doctype} deleted`);
+    },
+    onError: (err, vars) =>
+      toast.error(friendlyFrappeError(err, `Could not delete ${vars.doctype}`)),
+  });
+}
+
+// Legacy wrappers
 export function useSavePaymentEntry() {
   const qc = useQueryClient();
   return useMutation({
@@ -195,7 +372,6 @@ export function useSavePaymentEntry() {
     onError: (err) => toast.error(friendlyFrappeError(err, "Could not save Payment Entry")),
   });
 }
-
 export function useSubmitPaymentEntry() {
   const qc = useQueryClient();
   return useMutation({
@@ -207,7 +383,6 @@ export function useSubmitPaymentEntry() {
     onError: (err) => toast.error(friendlyFrappeError(err, "Could not submit Payment Entry")),
   });
 }
-
 export function useCancelPaymentEntry() {
   const qc = useQueryClient();
   return useMutation({
@@ -219,7 +394,6 @@ export function useCancelPaymentEntry() {
     onError: (err) => toast.error(friendlyFrappeError(err, "Could not cancel Payment Entry")),
   });
 }
-
 export function useDeletePaymentEntry() {
   const qc = useQueryClient();
   return useMutation({

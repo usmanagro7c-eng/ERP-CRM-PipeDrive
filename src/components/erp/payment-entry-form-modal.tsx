@@ -565,13 +565,14 @@ export function PaymentEntryFormModal({ open, onOpenChange, paymentEntry, paymen
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        showCloseButton={false}
         className={
           isExpanded
             ? "!left-0 !top-0 !h-[100dvh] !w-[100vw] !max-w-[100vw] !translate-x-0 !translate-y-0 !rounded-none sm:!left-0 sm:!top-0 sm:!h-[100dvh] sm:!w-[100vw] sm:!max-w-[100vw] sm:!translate-x-0 sm:!translate-y-0 sm:!rounded-none"
-            : "sm:max-w-4xl max-h-[95dvh] overflow-hidden p-0"
+            : "w-[96vw] sm:max-w-[95vw] lg:max-w-[1400px] max-h-[96dvh] overflow-hidden p-0"
         }
       >
-        <div className="flex flex-col h-full max-h-[95dvh]">
+        <div className="flex flex-col h-full max-h-[96dvh]">
           <div className="flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-6">
             <div className="min-w-0">
               <DialogTitle className="truncate text-base font-semibold">{title}</DialogTitle>
@@ -605,7 +606,6 @@ export function PaymentEntryFormModal({ open, onOpenChange, paymentEntry, paymen
             ) : (
               <>
                 <section className="space-y-3">
-                  <h3 className="text-sm font-semibold">Payment Destination</h3>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     <div className="space-y-1.5">
                       <Label>Payment Destination *</Label>

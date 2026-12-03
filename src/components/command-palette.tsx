@@ -12,7 +12,6 @@ import {
   Plus,
   ShoppingCart,
   StickyNote,
-  Target,
   Truck,
   Users,
 } from "lucide-react";
@@ -62,10 +61,6 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
           <CommandItem onSelect={() => handleSelect("/dashboard")} className="gap-2 cursor-pointer">
             <LayoutDashboard className="size-4 text-primary" />
             <span>Dashboard</span>
-          </CommandItem>
-          <CommandItem onSelect={() => handleSelect("/leads")} className="gap-2 cursor-pointer">
-            <Target className="size-4 text-primary" />
-            <span>Leads</span>
           </CommandItem>
           <CommandItem onSelect={() => handleSelect("/deals")} className="gap-2 cursor-pointer">
             <Columns3 className="size-4 text-primary" />
@@ -137,10 +132,6 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         <CommandSeparator />
 
         <CommandGroup heading="Quick Actions">
-          <CommandItem onSelect={() => handleSelect("/leads")} className="gap-2 cursor-pointer">
-            <Plus className="size-4 text-muted-foreground" />
-            <span>Create New Lead</span>
-          </CommandItem>
           <CommandItem onSelect={() => handleSelect("/deals")} className="gap-2 cursor-pointer">
             <Plus className="size-4 text-muted-foreground" />
             <span>Create New Deal</span>

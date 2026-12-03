@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Maximize2, Minimize2, Plus, Trash2, Truck, X } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
@@ -101,9 +101,26 @@ export function DeliveryNoteFormModal({
   const [taxTemplate, setTaxTemplate] = useState("");
   const [items, setItems] = useState<DeliveryNoteItem[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const wasOpenRef = useRef(false);
+  const hydratedKeyRef = useRef<string | null>(null);
+  const savedDraftNameRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      hydratedKeyRef.current = null;
+      savedDraftNameRef.current = null;
+      return;
+    }
+
+    const docKey = fullDn ? `full:${fullDn.name}` : activeDoc ? `base:${activeDoc.name}` : "new";
+    if (wasOpenRef.current && hydratedKeyRef.current === docKey) {
+      return;
+    }
+    wasOpenRef.current = true;
+    hydratedKeyRef.current = docKey;
+    if (deliveryNote?.name) savedDraftNameRef.current = deliveryNote.name;
+
     const today = new Date().toISOString().split("T")[0]!;
     if (activeDoc) {
       setCustomer(activeDoc.customer || "");
@@ -134,7 +151,16 @@ export function DeliveryNoteFormModal({
       setTaxTemplate("");
       setItems([{ item_code: "", item_name: "", qty: 1, uom: "Nos", rate: 0 }]);
     }
-  }, [open, activeDoc, companies, priceLists]);
+  }, [open, activeDoc, fullDn, deliveryNote?.name, companies, priceLists]);
+
+  useEffect(() => {
+    if (open && !activeDoc && !company && companies[0]?.name) {
+      setCompany(companies[0].name);
+      if (!setWarehouse && companies[0].default_warehouse) {
+        setSetWarehouse(companies[0].default_warehouse);
+      }
+    }
+  }, [open, activeDoc, company, setWarehouse, companies]);
 
   const companyWarehouses = useMemo(
     () => (company ? warehouses.filter((w) => !w.company || w.company === company) : warehouses),
@@ -168,7 +194,11 @@ export function DeliveryNoteFormModal({
       const prices = await api.getItemPrices(itemCode, priceList);
       if (prices[0]?.price_list_rate != null) {
         setItems((curr) =>
-          curr.map((it, i) => (i === idx ? { ...it, rate: Number(prices[0]!.price_list_rate) } : it)),
+          curr.map((it, i) =>
+            i === idx && it.item_code === itemCode
+              ? { ...it, rate: Number(prices[0]!.price_list_rate) }
+              : it,
+          ),
         );
       }
     }
@@ -210,9 +240,10 @@ export function DeliveryNoteFormModal({
     if (shouldSubmit) setIsSubmitting(true);
     try {
       const saved = await saveMutation.mutateAsync({
-        name: deliveryNote?.name,
+        name: deliveryNote?.name || savedDraftNameRef.current || undefined,
         values: payload,
       });
+      if (saved?.name) savedDraftNameRef.current = saved.name;
       if (shouldSubmit && saved?.name) {
         await submitMutation.mutateAsync(saved.name);
       }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CreditCard, Loader2, Maximize2, Minimize2, Paperclip, X } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
@@ -83,6 +83,9 @@ export function PaymentEntryFormModal({
   const [references, setReferences] = useState<PaymentEntryReference[]>([]);
   const [uploadFiles, setUploadFiles] = useState<File[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const wasOpenRef = useRef(false);
+  const hydratedKeyRef = useRef<string | null>(null);
+  const savedDraftNameRef = useRef<string | null>(null);
 
   const { data: bankAccounts = [] } = useQuery({
     queryKey: ["erp", "bank-accounts", company],
@@ -103,7 +106,21 @@ export function PaymentEntryFormModal({
   });
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      hydratedKeyRef.current = null;
+      savedDraftNameRef.current = null;
+      return;
+    }
+
+    const docKey = fullPe ? `full:${fullPe.name}` : activeDoc ? `base:${activeDoc.name}` : "new";
+    if (wasOpenRef.current && hydratedKeyRef.current === docKey) {
+      return;
+    }
+    wasOpenRef.current = true;
+    hydratedKeyRef.current = docKey;
+    if (paymentEntry?.name) savedDraftNameRef.current = paymentEntry.name;
+
     const today = new Date().toISOString().split("T")[0]!;
     setUploadFiles([]);
     if (activeDoc) {
@@ -131,7 +148,13 @@ export function PaymentEntryFormModal({
       setRemarks("");
       setReferences([]);
     }
-  }, [open, activeDoc, companies, modesOfPayment]);
+  }, [open, activeDoc, fullPe, paymentEntry?.name, companies, modesOfPayment]);
+
+  useEffect(() => {
+    if (!open || activeDoc) return;
+    if (!company && companies[0]?.name) setCompany(companies[0].name);
+    if (!modeOfPayment && modesOfPayment[0]) setModeOfPayment(modesOfPayment[0]);
+  }, [open, activeDoc, company, modeOfPayment, companies, modesOfPayment]);
 
   function toggleInvoiceAllocation(inv: {
     name: string;
@@ -229,16 +252,25 @@ export function PaymentEntryFormModal({
     if (shouldSubmit) setIsSubmitting(true);
     try {
       const saved = await saveMutation.mutateAsync({
-        name: paymentEntry?.name,
+        name: paymentEntry?.name || savedDraftNameRef.current || undefined,
         values: payload,
       });
+      if (saved?.name) savedDraftNameRef.current = saved.name;
       if (saved?.name && uploadFiles.length > 0) {
-        for (const f of uploadFiles) {
-          await api.uploadAttachment({
-            file: f,
-            doctype: erpApi.PAYMENT_ENTRY_DOCTYPE,
-            docname: saved.name,
-          });
+        try {
+          for (const f of uploadFiles) {
+            await api.uploadAttachment({
+              file: f,
+              doctype: erpApi.PAYMENT_ENTRY_DOCTYPE,
+              docname: saved.name,
+            });
+          }
+          setUploadFiles([]);
+        } catch (err) {
+          toast.error(
+            err instanceof Error ? `Attachment upload failed: ${err.message}` : "Attachment upload failed",
+          );
+          return;
         }
       }
       if (shouldSubmit && saved?.name) {

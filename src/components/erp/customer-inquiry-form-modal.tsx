@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ClipboardList, Loader2, Maximize2, Minimize2, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
@@ -99,9 +99,31 @@ export function CustomerInquiryFormModal({
   const [remarks, setRemarks] = useState("");
   const [items, setItems] = useState<CustomerInquiryItem[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const wasOpenRef = useRef(false);
+  const hydratedKeyRef = useRef<string | null>(null);
+  const savedDraftNameRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      hydratedKeyRef.current = null;
+      savedDraftNameRef.current = null;
+      return;
+    }
+
+    const docKey = fullInquiry
+      ? `full:${fullInquiry.name}`
+      : activeDoc
+        ? `base:${activeDoc.name}`
+        : "new";
+
+    if (wasOpenRef.current && hydratedKeyRef.current === docKey) {
+      return;
+    }
+    wasOpenRef.current = true;
+    hydratedKeyRef.current = docKey;
+    if (inquiry?.name) savedDraftNameRef.current = inquiry.name;
+
     const today = new Date().toISOString().split("T")[0]!;
     if (activeDoc) {
       setCustomer(activeDoc.customer || "");
@@ -128,7 +150,14 @@ export function CustomerInquiryFormModal({
       setRemarks("");
       setItems([{ item_code: "", item_name: "", brand: "", qty: 1, uom: "Nos", rate: 0 }]);
     }
-  }, [open, activeDoc, companies]);
+  }, [open, activeDoc, fullInquiry, inquiry?.name, companies]);
+
+  useEffect(() => {
+    if (open && !activeDoc && !company && companies[0]?.name) {
+      setCompany(companies[0].name);
+      if (companies[0].default_currency) setCurrency(companies[0].default_currency);
+    }
+  }, [open, activeDoc, company, companies]);
 
   async function handleSave(shouldSubmit = false) {
     if (!customer) {
@@ -163,9 +192,10 @@ export function CustomerInquiryFormModal({
     if (shouldSubmit) setIsSubmitting(true);
     try {
       const saved = await saveMutation.mutateAsync({
-        name: inquiry?.name,
+        name: inquiry?.name || savedDraftNameRef.current || undefined,
         values: payload,
       });
+      if (saved?.name) savedDraftNameRef.current = saved.name;
       if (shouldSubmit && saved?.name) {
         await submitMutation.mutateAsync(saved.name);
       }

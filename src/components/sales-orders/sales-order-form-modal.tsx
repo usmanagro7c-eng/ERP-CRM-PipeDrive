@@ -61,11 +61,7 @@ import {
   useSubmitSalesOrder,
   type SalesOrder,
 } from "@/hooks/use-sales-orders";
-import {
-  DEAL_QUERY_ROOT,
-  DEAL_STATUSES_QUERY_ROOT,
-  findWonStageName,
-} from "@/hooks/use-deals";
+import { DEAL_QUERY_ROOT, DEAL_STATUSES_QUERY_ROOT, findWonStageName } from "@/hooks/use-deals";
 import * as api from "@/lib/api";
 import type {
   AddressOption,
@@ -260,9 +256,9 @@ export function SalesOrderFormModal({
   const quotationRef = initialValues?.quotation_ref;
   const shouldFetchQuotation = Boolean(
     open &&
-      !activeOrder &&
-      quotationRef &&
-      (!initialValues?.items || initialValues.items.length === 0),
+    !activeOrder &&
+    quotationRef &&
+    (!initialValues?.items || initialValues.items.length === 0),
   );
   const { data: quotationData, isLoading: isLoadingQuotation } = useQuery({
     ...quotationDetailOptions(quotationRef || ""),
@@ -377,12 +373,10 @@ export function SalesOrderFormModal({
       setEmails(details.emails);
 
       const chosenBill =
-        (existingBillAddr &&
-          details.billToAddresses.find((a) => a.docName === existingBillAddr)) ||
+        (existingBillAddr && details.billToAddresses.find((a) => a.docName === existingBillAddr)) ||
         details.billToAddresses[0];
       const chosenShip =
-        (existingShipAddr &&
-          details.shipToAddresses.find((a) => a.docName === existingShipAddr)) ||
+        (existingShipAddr && details.shipToAddresses.find((a) => a.docName === existingShipAddr)) ||
         details.shipToAddresses[0];
 
       setBillAddress(chosenBill?.docName || existingBillAddr || "");
@@ -392,7 +386,12 @@ export function SalesOrderFormModal({
       setBillParty(
         chosenBill?.details
           ? { ...chosenBill.details, email: emailToUse || chosenBill.details.email }
-          : { ...EMPTY_PARTY, companyName: details.displayName, email: emailToUse, ntn: details.taxId },
+          : {
+              ...EMPTY_PARTY,
+              companyName: details.displayName,
+              email: emailToUse,
+              ntn: details.taxId,
+            },
       );
       setShipParty(
         chosenShip?.details ?? {
@@ -442,7 +441,9 @@ export function SalesOrderFormModal({
         setTransactionDate(activeOrder.transaction_date || today);
         setDeliveryDate(activeOrder.delivery_date || nextWeek);
         setPaymentTerm(activeOrder.payment_terms_template || "");
-        setDueDate(activeOrder.payment_schedule?.[0]?.due_date || activeOrder.delivery_date || today);
+        setDueDate(
+          activeOrder.payment_schedule?.[0]?.due_date || activeOrder.delivery_date || today,
+        );
         setIncoterm(activeOrder.incoterm || "");
         setRemarks(activeOrder.terms || "");
 
@@ -470,7 +471,9 @@ export function SalesOrderFormModal({
         const defaultCust = initialValues?.customer || quotationData?.party_name || "";
         const defaultComp = companies[0]?.name || "";
         const defaultPl =
-          priceLists.find((p) => p.name === "Standard Selling")?.name || priceLists[0]?.name || "Standard Selling";
+          priceLists.find((p) => p.name === "Standard Selling")?.name ||
+          priceLists[0]?.name ||
+          "Standard Selling";
 
         setCustomer(defaultCust);
         setCustomerLabel(defaultCust);
@@ -535,7 +538,10 @@ export function SalesOrderFormModal({
       if (quotationData.incoterm && !incoterm) {
         setIncoterm(quotationData.incoterm);
       }
-      if ((!initialValues?.items || initialValues.items.length === 0) && quotationData.items?.length) {
+      if (
+        (!initialValues?.items || initialValues.items.length === 0) &&
+        quotationData.items?.length
+      ) {
         setRows(
           quotationData.items.map((i) => ({
             item_code: i.item_code,
@@ -795,7 +801,7 @@ export function SalesOrderFormModal({
             "p-0 overflow-hidden flex flex-col transition-all duration-200 border border-border bg-card shadow-2xl",
             isFullscreen
               ? "w-screen h-screen max-w-none max-h-none rounded-none"
-              : "w-[96vw] sm:max-w-4xl lg:max-w-5xl max-h-[92vh] rounded-xl",
+              : "w-[96vw] sm:max-w-[95vw] lg:max-w-[1600px] max-h-[94vh] rounded-xl",
           )}
         >
           {/* Header */}
@@ -895,7 +901,6 @@ export function SalesOrderFormModal({
                 </div>
               </div>
             )}
-
             {/* Section 1: Order Information */}
             <section className="space-y-3 rounded-lg border border-border/60 p-3.5 bg-card">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/40 pb-2">
@@ -931,7 +936,9 @@ export function SalesOrderFormModal({
                   >
                     <SelectTrigger className="h-8 text-xs bg-muted/30 border-muted-foreground/20 cursor-pointer">
                       <SelectValue
-                        placeholder={isEmployeesLoading ? "Loading employees..." : "Select employee..."}
+                        placeholder={
+                          isEmployeesLoading ? "Loading employees..." : "Select employee..."
+                        }
                       />
                     </SelectTrigger>
                     <SelectContent className="max-h-56">
@@ -1019,41 +1026,42 @@ export function SalesOrderFormModal({
                 </div>
               </div>
             </section>
-
             {/* Section 2: Bill To & Ship To */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* Bill To */}
               <section className="space-y-3 rounded-lg border border-border/60 p-3.5 bg-card">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/40 pb-2">
                   Bill To
                 </h3>
                 <div className="space-y-2.5">
-                  <Select
-                    value={billAddress || "__none__"}
-                    disabled={readOnly}
-                    onValueChange={(v) => {
-                      const val = v === "__none__" ? "" : v;
-                      setBillAddress(val);
-                      const found = billAddresses.find((a) => a.docName === val);
-                      if (found) setBillParty(found.details);
-                    }}
-                  >
-                    <SelectTrigger className="h-8 text-xs bg-muted/30 border-muted-foreground/20">
-                      <SelectValue placeholder="Select billing address..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__none__" className="text-xs text-muted-foreground">
-                        Select address…
-                      </SelectItem>
-                      {billAddresses.map((a) => (
-                        <SelectItem key={a.docName} value={a.docName} className="text-xs">
-                          {a.label}
-                          {a.isPrimary ? " (Primary)" : ""}
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">Billing Address</Label>
+                    <Select
+                      value={billAddress || "__none__"}
+                      disabled={readOnly}
+                      onValueChange={(v) => {
+                        const val = v === "__none__" ? "" : v;
+                        setBillAddress(val);
+                        const found = billAddresses.find((a) => a.docName === val);
+                        if (found) setBillParty(found.details);
+                      }}
+                    >
+                      <SelectTrigger className="h-8 text-xs bg-muted/30 border-muted-foreground/20">
+                        <SelectValue placeholder="Select billing address..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__" className="text-xs text-muted-foreground">
+                          Select address...
                         </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-
+                        {billAddresses.map((a) => (
+                          <SelectItem key={a.docName} value={a.docName} className="text-xs">
+                            {a.label}
+                            {a.isPrimary ? " (Primary)" : ""}
+                            {a.isShipping ? " (Shipping)" : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
                   <div className="space-y-1">
                     <Label className="text-[11px] text-muted-foreground">Contact Email</Label>
                     <Select
@@ -1070,7 +1078,7 @@ export function SalesOrderFormModal({
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="__none__" className="text-xs text-muted-foreground">
-                          Select contact email…
+                          Select contact email...
                         </SelectItem>
                         {[...new Set([billParty.email, ...emails].filter(Boolean))].map((em) => (
                           <SelectItem key={em} value={em} className="text-xs">
@@ -1080,78 +1088,104 @@ export function SalesOrderFormModal({
                       </SelectContent>
                     </Select>
                   </div>
-
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div>
-                      <span className="text-[10px] text-muted-foreground block">Address</span>
-                      <p className="text-xs text-foreground truncate" title={billParty.postalAddress}>
-                        {billParty.postalAddress || "—"}
-                      </p>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-muted-foreground block">Phone / NTN</span>
-                      <p className="text-xs text-foreground truncate">
-                        {[billParty.phoneNo, billParty.ntn].filter(Boolean).join(" · ") || "—"}
-                      </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(
+                      [
+                        ["Name", "name"],
+                        ["Company Name", "companyName"],
+                        ["Phone No", "phoneNo"],
+                        ["Fax No", "faxNo"],
+                        ["Email", "email"],
+                        ["NTN", "ntn"],
+                      ] as const
+                    ).map(([label, key]) => (
+                      <div key={key} className="space-y-1">
+                        <Label className="text-[10px] text-muted-foreground">{label}</Label>
+                        <Input
+                          readOnly
+                          value={billParty[key] || ""}
+                          className="h-8 text-xs bg-muted/20"
+                        />
+                      </div>
+                    ))}
+                    <div className="space-y-1 sm:col-span-2">
+                      <Label className="text-[10px] text-muted-foreground">Postal Address</Label>
+                      <Textarea
+                        readOnly
+                        value={billParty.postalAddress || ""}
+                        className="text-xs bg-muted/20 min-h-[56px]"
+                      />
                     </div>
                   </div>
                 </div>
               </section>
 
-              {/* Ship To */}
               <section className="space-y-3 rounded-lg border border-border/60 p-3.5 bg-card">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/40 pb-2">
                   Ship To
                 </h3>
                 <div className="space-y-2.5">
-                  <Select
-                    value={shipAddress || "__none__"}
-                    disabled={readOnly}
-                    onValueChange={(v) => {
-                      const val = v === "__none__" ? "" : v;
-                      setShipAddress(val);
-                      const found = shipAddresses.find((a) => a.docName === val);
-                      if (found) setShipParty(found.details);
-                    }}
-                  >
-                    <SelectTrigger className="h-8 text-xs bg-muted/30 border-muted-foreground/20">
-                      <SelectValue placeholder="Select shipping address..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__none__" className="text-xs text-muted-foreground">
-                        Select address…
-                      </SelectItem>
-                      {shipAddresses.map((a) => (
-                        <SelectItem key={a.docName} value={a.docName} className="text-xs">
-                          {a.label}
-                          {a.isShipping ? " (Shipping)" : ""}
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">Shipping Address</Label>
+                    <Select
+                      value={shipAddress || "__none__"}
+                      disabled={readOnly}
+                      onValueChange={(v) => {
+                        const val = v === "__none__" ? "" : v;
+                        setShipAddress(val);
+                        const found = shipAddresses.find((a) => a.docName === val);
+                        if (found) setShipParty(found.details);
+                      }}
+                    >
+                      <SelectTrigger className="h-8 text-xs bg-muted/30 border-muted-foreground/20">
+                        <SelectValue placeholder="Select shipping address..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__" className="text-xs text-muted-foreground">
+                          Select address...
                         </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-
-                  <div className="grid grid-cols-2 gap-2 text-xs pt-1">
-                    <div className="col-span-2">
-                      <span className="text-[10px] text-muted-foreground block">
-                        Shipping Address
-                      </span>
-                      <p className="text-xs text-foreground truncate" title={shipParty.postalAddress}>
-                        {shipParty.postalAddress || "—"}
-                      </p>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-muted-foreground block">Phone</span>
-                      <p className="text-xs text-foreground truncate">{shipParty.phoneNo || "—"}</p>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-muted-foreground block">Email</span>
-                      <p className="text-xs text-foreground truncate">{shipParty.email || "—"}</p>
+                        {shipAddresses.map((a) => (
+                          <SelectItem key={a.docName} value={a.docName} className="text-xs">
+                            {a.label}
+                            {a.isPrimary ? " (Primary)" : ""}
+                            {a.isShipping ? " (Shipping)" : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(
+                      [
+                        ["Name", "name"],
+                        ["Company Name", "companyName"],
+                        ["Phone No", "phoneNo"],
+                        ["Fax No", "faxNo"],
+                        ["Email", "email"],
+                        ["NTN", "ntn"],
+                      ] as const
+                    ).map(([label, key]) => (
+                      <div key={key} className="space-y-1">
+                        <Label className="text-[10px] text-muted-foreground">{label}</Label>
+                        <Input
+                          readOnly
+                          value={shipParty[key] || ""}
+                          className="h-8 text-xs bg-muted/20"
+                        />
+                      </div>
+                    ))}
+                    <div className="space-y-1 sm:col-span-2">
+                      <Label className="text-[10px] text-muted-foreground">Postal Address</Label>
+                      <Textarea
+                        readOnly
+                        value={shipParty.postalAddress || ""}
+                        className="text-xs bg-muted/20 min-h-[56px]"
+                      />
                     </div>
                   </div>
                 </div>
               </section>
             </div>
-
             {/* Section 3: Dates & Terms */}
             <section className="space-y-3 rounded-lg border border-border/60 p-3.5 bg-card">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/40 pb-2">
@@ -1183,9 +1217,7 @@ export function SalesOrderFormModal({
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-normal text-muted-foreground">
-                    Payment Terms
-                  </Label>
+                  <Label className="text-xs font-normal text-muted-foreground">Payment Terms</Label>
                   <Select
                     value={paymentTerm || "__none__"}
                     disabled={readOnly}
@@ -1234,7 +1266,6 @@ export function SalesOrderFormModal({
                 </div>
               </div>
             </section>
-
             {/* Section 4: Items & Pricing */}
             <section className="space-y-3 rounded-lg border border-border/60 p-3.5 bg-card">
               <div className="flex items-center justify-between border-b border-border/40 pb-2">
@@ -1287,9 +1318,9 @@ export function SalesOrderFormModal({
                           (Number(r.rate) || 0) *
                           (1 - (r.discount_percentage || 0) / 100),
                       );
-                      const rowUoms =
-                        uomsByRow[idx] ??
-                        [...new Set([r.uom, r.stock_uom].filter(Boolean))];
+                      const rowUoms = uomsByRow[idx] ?? [
+                        ...new Set([r.uom, r.stock_uom].filter(Boolean)),
+                      ];
                       return (
                         <TableRow key={idx}>
                           <TableCell className="py-1.5">
@@ -1332,7 +1363,10 @@ export function SalesOrderFormModal({
                                 <SelectValue placeholder="UOM" />
                               </SelectTrigger>
                               <SelectContent>
-                                <SelectItem value="__none__" className="text-xs text-muted-foreground">
+                                <SelectItem
+                                  value="__none__"
+                                  className="text-xs text-muted-foreground"
+                                >
                                   Unit
                                 </SelectItem>
                                 {rowUoms.map((u) => (
@@ -1387,80 +1421,94 @@ export function SalesOrderFormModal({
                 </Table>
               </div>
             </section>
-
-            {/* Section 5: Remarks & Taxes */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <section className="space-y-2 rounded-lg border border-border/60 p-3.5 bg-card">
-                <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Remarks / Terms
-                </Label>
-                <Textarea
-                  rows={4}
-                  disabled={readOnly}
-                  value={remarks}
-                  onChange={(e) => setRemarks(e.target.value)}
-                  placeholder="Enter remarks for this Sales Order..."
-                  className="text-xs"
-                />
+            {/* Section 5: Remarks */}
+            <section className="space-y-2 rounded-lg border border-border/60 p-3.5 bg-card">
+              <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Remarks / Terms
+              </Label>
+              <Textarea
+                rows={4}
+                disabled={readOnly}
+                value={remarks}
+                onChange={(e) => setRemarks(e.target.value)}
+                placeholder="Enter remarks for this Sales Order..."
+                className="text-xs"
+              />
+            </section>
+            {/* Section 6: Taxes and Charges */}
+            {activeOrder?.taxes && activeOrder.taxes.length > 0 && (
+              <section className="space-y-3 rounded-lg border border-border/60 p-3.5 bg-card overflow-x-auto">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/40 pb-2">
+                  Taxes and Charges
+                </h3>
+                <div className="min-w-[520px]">
+                  <div className="grid grid-cols-12 gap-2 text-[11px] font-semibold text-muted-foreground border-b border-border/40 pb-2 mb-1">
+                    <div className="col-span-5">Description</div>
+                    <div className="col-span-4">Account</div>
+                    <div className="col-span-1 text-right">Rate</div>
+                    <div className="col-span-2 text-right">Tax Amount</div>
+                  </div>
+                  {activeOrder.taxes.map((tx, idx) => (
+                    <div
+                      key={idx}
+                      className="grid grid-cols-12 gap-2 py-1.5 text-xs border-b border-border/20 last:border-0"
+                    >
+                      <div className="col-span-5 truncate">
+                        {tx.description || tx.charge_type || "—"}
+                      </div>
+                      <div className="col-span-4 truncate text-muted-foreground">
+                        {tx.account_head || "—"}
+                      </div>
+                      <div className="col-span-1 text-right tabular-nums">
+                        {tx.rate != null ? `${tx.rate}%` : "—"}
+                      </div>
+                      <div className="col-span-2 text-right tabular-nums font-medium">
+                        {companyCurrency} {Number(tx.tax_amount || 0).toLocaleString()}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </section>
-
-              <section className="space-y-2 rounded-lg border border-border/60 p-3.5 bg-muted/20 flex flex-col justify-between">
-                <div>
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground pb-2">
-                    Totals &amp; Taxes
-                  </h3>
-                  {activeOrder?.taxes && activeOrder.taxes.length > 0 && (
-                    <div className="space-y-1 mb-2 border-b border-border/40 pb-2">
-                      {activeOrder.taxes.map((tx, idx) => (
-                        <div key={idx} className="flex justify-between text-xs">
-                          <span className="text-muted-foreground truncate pr-2">
-                            {tx.description || tx.account_head || "Tax"}
-                            {tx.rate ? ` (${tx.rate}%)` : ""}
-                          </span>
-                          <span className="font-medium tabular-nums">
-                            {companyCurrency} {Number(tx.tax_amount || 0).toLocaleString()}
-                          </span>
-                        </div>
-                      ))}
+            )}
+            {/* Totals */}
+            <section className="space-y-2 rounded-lg border border-border/60 p-3.5 bg-muted/20">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground pb-2">
+                Totals
+              </h3>
+              <div className="space-y-1 max-w-sm ml-auto">
+                <div className="flex justify-between text-xs text-muted-foreground">
+                  <span>Items Subtotal:</span>
+                  <span className="font-semibold text-foreground tabular-nums">
+                    {companyCurrency} {itemsSubtotal.toLocaleString()}
+                  </span>
+                </div>
+                {activeOrder?.total_taxes_and_charges != null &&
+                  Number(activeOrder.total_taxes_and_charges) !== 0 && (
+                    <div className="flex justify-between text-xs text-muted-foreground">
+                      <span>Total Taxes &amp; Charges:</span>
+                      <span className="font-semibold text-foreground tabular-nums">
+                        {companyCurrency}{" "}
+                        {Number(activeOrder.total_taxes_and_charges).toLocaleString()}
+                      </span>
                     </div>
                   )}
+                <div className="flex justify-between items-baseline pt-1.5 border-t border-border/50">
+                  <span className="text-xs font-semibold text-foreground">Grand Total:</span>
+                  <span className="text-base sm:text-lg font-bold text-foreground tabular-nums">
+                    {companyCurrency}{" "}
+                    {(activeOrder?.grand_total != null && readOnly
+                      ? Number(activeOrder.grand_total)
+                      : itemsSubtotal + Number(activeOrder?.total_taxes_and_charges || 0)
+                    ).toLocaleString()}
+                  </span>
                 </div>
-
-                <div className="space-y-1">
-                  <div className="flex justify-between text-xs text-muted-foreground">
-                    <span>Items Subtotal:</span>
-                    <span className="font-semibold text-foreground tabular-nums">
-                      {companyCurrency} {itemsSubtotal.toLocaleString()}
-                    </span>
-                  </div>
-                  {activeOrder?.total_taxes_and_charges != null &&
-                    Number(activeOrder.total_taxes_and_charges) !== 0 && (
-                      <div className="flex justify-between text-xs text-muted-foreground">
-                        <span>Total Taxes &amp; Charges:</span>
-                        <span className="font-semibold text-foreground tabular-nums">
-                          {companyCurrency}{" "}
-                          {Number(activeOrder.total_taxes_and_charges).toLocaleString()}
-                        </span>
-                      </div>
-                    )}
-                  <div className="flex justify-between items-baseline pt-1.5 border-t border-border/50">
-                    <span className="text-xs font-semibold text-foreground">Grand Total:</span>
-                    <span className="text-base sm:text-lg font-bold text-foreground tabular-nums">
-                      {companyCurrency}{" "}
-                      {(activeOrder?.grand_total != null && readOnly
-                        ? Number(activeOrder.grand_total)
-                        : itemsSubtotal + Number(activeOrder?.total_taxes_and_charges || 0)
-                      ).toLocaleString()}
-                    </span>
-                  </div>
-                  {activeOrder?.in_words && (
-                    <p className="text-[11px] text-muted-foreground italic text-right">
-                      {activeOrder.in_words}
-                    </p>
-                  )}
-                </div>
-              </section>
-            </div>
+                {activeOrder?.in_words && (
+                  <p className="text-[11px] text-muted-foreground italic text-right">
+                    {activeOrder.in_words}
+                  </p>
+                )}
+              </div>
+            </section>
           </div>
 
           {/* Footer */}

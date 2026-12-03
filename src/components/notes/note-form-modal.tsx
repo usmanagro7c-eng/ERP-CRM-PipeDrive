@@ -103,7 +103,7 @@ export function NoteFormModal({
           "p-0 overflow-hidden flex flex-col transition-all duration-200 border border-border bg-card shadow-2xl",
           isFullscreen
             ? "w-screen h-screen max-w-none max-h-none rounded-none"
-            : "w-[95vw] sm:max-w-xl max-h-[90vh] rounded-xl",
+            : "w-[96vw] sm:max-w-[95vw] lg:max-w-[1400px] max-h-[94vh] rounded-xl",
         )}
       >
         {/* Header matching CRM Backend: Title on left, Maximize + Single Close on right */}

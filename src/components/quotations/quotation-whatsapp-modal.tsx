@@ -149,7 +149,7 @@ export function QuotationWhatsAppModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg p-0 overflow-hidden rounded-2xl border bg-card">
+      <DialogContent className="w-[96vw] sm:max-w-2xl max-h-[92vh] p-0 overflow-y-auto rounded-2xl border bg-card">
         {/* Header with WhatsApp styling */}
         <div className="bg-[#128C7E] dark:bg-[#075E54] text-white p-4 sm:p-5 flex items-center justify-between">
           <div className="flex items-center gap-3">

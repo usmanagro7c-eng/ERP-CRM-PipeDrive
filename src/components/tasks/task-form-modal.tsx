@@ -88,7 +88,7 @@ export function TaskFormModal({ open, onOpenChange, task, initialValues }: TaskF
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="w-[96vw] sm:max-w-2xl max-h-[92vh] overflow-y-auto">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle className="text-base font-semibold">

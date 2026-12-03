@@ -181,7 +181,7 @@ export function ContactFormModal({
           "p-0 gap-0 overflow-hidden bg-background text-foreground transition-all duration-200 border-border/70 shadow-2xl flex flex-col",
           isFullscreen
             ? "max-w-none w-screen h-screen rounded-none"
-            : "sm:max-w-lg w-full rounded-xl max-h-[90vh]",
+            : "w-[96vw] sm:max-w-[95vw] lg:max-w-[1400px] max-h-[94vh] rounded-xl",
         )}
       >
         {/* Header matching CRM Backend: Title on left, Maximize + Single Close on right */}

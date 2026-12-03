@@ -242,7 +242,7 @@ export function LeadFormModal({ open, onOpenChange, lead, initialValues }: LeadF
         className={`p-0 overflow-hidden flex flex-col transition-all duration-200 ${
           isFullscreen
             ? "w-screen h-screen max-w-none max-h-none rounded-none"
-            : "w-[95vw] sm:max-w-3xl max-h-[90vh] rounded-lg border border-border bg-card"
+            : "w-[96vw] sm:max-w-[95vw] lg:max-w-[1400px] max-h-[94vh] rounded-xl border border-border bg-card"
         }`}
       >
         {/* Modal Header Matching CRM Backend */}

@@ -580,7 +580,7 @@ export function QuotationFormModal({
           "p-0 overflow-hidden flex flex-col transition-all duration-200 border border-border bg-card shadow-2xl",
           isFullscreen
             ? "w-screen h-screen max-w-none max-h-none rounded-none"
-            : "w-[96vw] sm:max-w-3xl lg:max-w-4xl max-h-[92vh] rounded-xl",
+            : "w-[96vw] sm:max-w-[95vw] lg:max-w-[1600px] max-h-[94vh] rounded-xl",
         )}
       >
         {/* Header Matching CRM Backend */}

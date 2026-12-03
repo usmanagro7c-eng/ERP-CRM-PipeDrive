@@ -228,7 +228,7 @@ export function ConvertLeadModal({ open, onOpenChange, lead }: ConvertLeadModalP
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[95vw] sm:max-w-lg max-h-[92vh] overflow-y-auto">
+      <DialogContent className="w-[96vw] sm:max-w-5xl max-h-[94vh] overflow-y-auto">
         <DialogHeader>
           <div className="flex items-center gap-2 text-primary">
             <Briefcase className="size-5" />

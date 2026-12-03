@@ -534,7 +534,7 @@ export function DeliveryNoteFormModal({ open, onOpenChange, deliveryNote }: Prop
           "p-0 overflow-hidden flex flex-col border border-border bg-card shadow-2xl",
           isFullscreen
             ? "w-screen h-screen max-w-none max-h-none rounded-none"
-            : "w-[96vw] sm:max-w-5xl lg:max-w-6xl max-h-[92vh] rounded-xl",
+            : "w-[96vw] sm:max-w-[95vw] lg:max-w-[1600px] max-h-[94vh] rounded-xl",
         )}
       >
         <div className="flex items-center justify-between px-4 sm:px-5 pt-4 pb-3 border-b border-border/60 gap-2">

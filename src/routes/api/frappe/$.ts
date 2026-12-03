@@ -133,10 +133,10 @@ async function forward(request: Request): Promise<Response> {
   // Notification settings access control:
   // - System Users / Admins: full access to CRM Notification Settings and administrative notify RPCs.
   // - Regular Authenticated Users:
-  //     - Allowed to GET CRM Notification Settings (to read their personal user_settings row)
-  //     - Allowed to PUT CRM Notification Settings (to update user_settings)
-  //     - Allowed to trigger send_test_notification
-  //     - Blocked from administrative hierarchy management (save_notification_settings, preview, queue)
+  //     - Allowed to GET CRM Notification Settings (read-only)
+  //     - Allowed to read/save their own row via custom_crm_sync.api.notify.*user_notification_settings RPCs
+  //     - Allowed to trigger send_user_test_notification
+  //     - Blocked from PUT on CRM Notification Settings and administrative notify RPCs
   const isCrmNotificationResource = rawPath.startsWith("api/resource/CRM Notification Settings");
   const isCustomNotifyMethod = rawPath.startsWith("api/method/custom_crm_sync.api.notify.");
 
@@ -151,7 +151,7 @@ async function forward(request: Request): Promise<Response> {
   if (isCrmNotificationResource || isCustomNotifyMethod) {
     if (!isSystemAllowed) {
       const isAllowedRegularPath =
-        (isCrmNotificationResource && (request.method === "GET" || request.method === "PUT")) ||
+        (isCrmNotificationResource && request.method === "GET") ||
         rawPath === "api/method/custom_crm_sync.api.notify.get_user_notification_settings" ||
         rawPath === "api/method/custom_crm_sync.api.notify.save_user_notification_settings" ||
         rawPath === "api/method/custom_crm_sync.api.notify.send_user_test_notification";

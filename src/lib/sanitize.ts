@@ -10,7 +10,11 @@ export function sanitizeHtml(dirty: string | null | undefined): string {
     return dirty
       .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
       .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, "")
-      .replace(/javascript:[^"']*/gi, "");
+      .replace(/<svg\b[^<]*(?:(?!<\/svg>)<[^<]*)*<\/svg>/gi, "")
+      .replace(/<(?:object|embed)\b[^>]*>/gi, "")
+      .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+      .replace(/(?:javascript|vbscript):[^"'\s>]*/gi, "")
+      .replace(/data:text\/html[^"'\s>]*/gi, "");
   }
   return DOMPurify.sanitize(dirty, {
     ADD_ATTR: ["target"],

@@ -268,7 +268,7 @@ export function DeliveryNoteFormModal({
             : "w-[96vw] sm:max-w-4xl lg:max-w-5xl max-h-[92vh] rounded-xl",
         )}
       >
-        <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-border/60">
+        <div className="flex items-center justify-between px-4 sm:px-5 pt-4 pb-3 border-b border-border/60 gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="flex size-7 items-center justify-center rounded-md bg-muted/60 text-foreground shrink-0">
               <Truck className="size-4 text-muted-foreground" />
@@ -288,7 +288,11 @@ export function DeliveryNoteFormModal({
               onClick={() => setIsFullscreen((p) => !p)}
               className="size-7"
             >
-              {isFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+              {isFullscreen ? (
+                <Minimize2 className="size-3.5" />
+              ) : (
+                <Maximize2 className="size-3.5" />
+              )}
             </Button>
             <Button
               type="button"
@@ -302,7 +306,7 @@ export function DeliveryNoteFormModal({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+        <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div className="space-y-1.5 sm:col-span-2">
               <Label className="text-xs text-muted-foreground">
@@ -457,7 +461,9 @@ export function DeliveryNoteFormModal({
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">
-              <Label className="text-xs text-muted-foreground">Sales Taxes &amp; Charges Template</Label>
+              <Label className="text-xs text-muted-foreground">
+                Sales Taxes &amp; Charges Template
+              </Label>
               <Select
                 value={taxTemplate || "__none__"}
                 disabled={readOnly}
@@ -503,7 +509,7 @@ export function DeliveryNoteFormModal({
             </div>
 
             <div className="overflow-x-auto">
-              <Table>
+              <Table className="min-w-[620px]">
                 <TableHeader>
                   <TableRow className="text-[11px]">
                     <TableHead>Item</TableHead>
@@ -562,7 +568,9 @@ export function DeliveryNoteFormModal({
                           disabled={readOnly}
                           onChange={(e) =>
                             setItems((curr) =>
-                              curr.map((it, i) => (i === idx ? { ...it, uom: e.target.value } : it)),
+                              curr.map((it, i) =>
+                                i === idx ? { ...it, uom: e.target.value } : it,
+                              ),
                             )
                           }
                           className="h-8 text-xs"
@@ -595,9 +603,7 @@ export function DeliveryNoteFormModal({
                               type="button"
                               variant="ghost"
                               size="icon"
-                              onClick={() =>
-                                setItems((curr) => curr.filter((_, i) => i !== idx))
-                              }
+                              onClick={() => setItems((curr) => curr.filter((_, i) => i !== idx))}
                               className="size-7 text-muted-foreground hover:text-destructive"
                             >
                               <Trash2 className="size-3.5" />
@@ -612,18 +618,25 @@ export function DeliveryNoteFormModal({
             </div>
 
             <div className="flex justify-end pt-2 border-t border-border/40 text-xs font-semibold">
-              Subtotal: {(activeDoc?.currency || "PKR")} {subtotal.toLocaleString()}
+              Subtotal: {activeDoc?.currency || "PKR"} {subtotal.toLocaleString()}
               {activeDoc?.grand_total != null && readOnly && (
                 <span className="ml-4">
-                  Grand Total: {(activeDoc.currency || "PKR")} {Number(activeDoc.grand_total).toLocaleString()}
+                  Grand Total: {activeDoc.currency || "PKR"}{" "}
+                  {Number(activeDoc.grand_total).toLocaleString()}
                 </span>
               )}
             </div>
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-border/40">
-          <Button type="button" variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+        <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 px-4 sm:px-5 py-3 border-t border-border/40">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="w-full sm:w-auto"
+            onClick={() => onOpenChange(false)}
+          >
             {readOnly ? "Close" : "Cancel"}
           </Button>
           {!readOnly && (
@@ -632,6 +645,7 @@ export function DeliveryNoteFormModal({
                 type="button"
                 variant="outline"
                 size="sm"
+                className="w-full sm:w-auto"
                 disabled={isBusy}
                 onClick={() => void handleSave(false)}
               >
@@ -644,6 +658,7 @@ export function DeliveryNoteFormModal({
                 type="button"
                 variant="contrast"
                 size="sm"
+                className="w-full sm:w-auto"
                 disabled={isBusy}
                 onClick={() => void handleSave(true)}
               >

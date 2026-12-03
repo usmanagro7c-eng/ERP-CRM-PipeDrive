@@ -18,11 +18,7 @@ import {
 import { Page, PageHeader } from "@/components/page-header";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { CustomerInquiryFormModal } from "@/components/erp/customer-inquiry-form-modal";
-import {
-  ErpEmptyState,
-  ErpLoadingState,
-  ErpStatusBadge,
-} from "@/components/erp/erp-list-helpers";
+import { ErpEmptyState, ErpLoadingState, ErpStatusBadge } from "@/components/erp/erp-list-helpers";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -71,9 +67,14 @@ function CustomerInquiriesPage() {
   const [editing, setEditing] = useState<CustomerInquiryRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CustomerInquiryRecord | null>(null);
 
-  const { data: rows = [], isLoading, isFetching, isError, error, refetch } = useQuery(
-    customerInquiriesListOptions(debouncedSearch),
-  );
+  const {
+    data: rows = [],
+    isLoading,
+    isFetching,
+    isError,
+    error,
+    refetch,
+  } = useQuery(customerInquiriesListOptions(debouncedSearch));
   const submitMutation = useSubmitCustomerInquiry();
   const cancelMutation = useCancelCustomerInquiry();
   const deleteMutation = useDeleteCustomerInquiry();
@@ -112,8 +113,8 @@ function CustomerInquiriesPage() {
           </Button>
         }
         filters={
-          <div className="flex items-center gap-2 w-full">
-            <div className="relative flex-1 min-w-0 sm:max-w-[260px]">
+          <div className="flex flex-wrap items-center gap-2 w-full">
+            <div className="relative flex-1 min-w-[160px] sm:max-w-[260px]">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={searchInput}
@@ -164,7 +165,9 @@ function CustomerInquiriesPage() {
       <div className="flex-1 min-h-0 overflow-auto p-3 sm:p-6">
         {isError ? (
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-800 dark:text-amber-200">
-            {error instanceof Error ? error.message : "Could not load Customer Inquiries from ERPNext."}
+            {error instanceof Error
+              ? error.message
+              : "Could not load Customer Inquiries from ERPNext."}
           </div>
         ) : isLoading ? (
           <ErpLoadingState />
@@ -195,7 +198,9 @@ function CustomerInquiriesPage() {
                     <TableHead className="hidden sm:table-cell w-[130px] text-xs font-semibold whitespace-nowrap">
                       Inquiry Date
                     </TableHead>
-                    <TableHead className="w-[70px] text-right text-xs font-semibold">Actions</TableHead>
+                    <TableHead className="w-[70px] text-right text-xs font-semibold">
+                      Actions
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -266,34 +271,34 @@ function CustomerInquiriesPage() {
                                 <span>Submit Inquiry</span>
                               </DropdownMenuItem>
                             )}
-                        {r.docstatus === 1 && (
-                          <DropdownMenuItem
-                            className="cursor-pointer gap-2 text-amber-700 dark:text-amber-400"
-                            onClick={() => void cancelMutation.mutateAsync(r.name)}
-                          >
-                            <XCircle className="size-3.5" />
-                            <span>Cancel</span>
-                          </DropdownMenuItem>
-                        )}
-                        {r.docstatus === 0 && (
-                          <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              className="cursor-pointer gap-2 text-destructive focus:text-destructive"
-                              onClick={() => setDeleteTarget(r)}
-                            >
-                              <Trash2 className="size-3.5" />
-                              <span>Delete</span>
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                            {r.docstatus === 1 && (
+                              <DropdownMenuItem
+                                className="cursor-pointer gap-2 text-amber-700 dark:text-amber-400"
+                                onClick={() => void cancelMutation.mutateAsync(r.name)}
+                              >
+                                <XCircle className="size-3.5" />
+                                <span>Cancel</span>
+                              </DropdownMenuItem>
+                            )}
+                            {r.docstatus === 0 && (
+                              <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  className="cursor-pointer gap-2 text-destructive focus:text-destructive"
+                                  onClick={() => setDeleteTarget(r)}
+                                >
+                                  <Trash2 className="size-3.5" />
+                                  <span>Delete</span>
+                                </DropdownMenuItem>
+                              </>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             </div>
           </div>
         )}

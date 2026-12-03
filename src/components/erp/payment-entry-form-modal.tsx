@@ -268,7 +268,9 @@ export function PaymentEntryFormModal({
           setUploadFiles([]);
         } catch (err) {
           toast.error(
-            err instanceof Error ? `Attachment upload failed: ${err.message}` : "Attachment upload failed",
+            err instanceof Error
+              ? `Attachment upload failed: ${err.message}`
+              : "Attachment upload failed",
           );
           return;
         }
@@ -297,7 +299,7 @@ export function PaymentEntryFormModal({
             : "w-[96vw] sm:max-w-4xl max-h-[92vh] rounded-xl",
         )}
       >
-        <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-border/60">
+        <div className="flex items-center justify-between px-4 sm:px-5 pt-4 pb-3 border-b border-border/60 gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="flex size-7 items-center justify-center rounded-md bg-muted/60 text-foreground shrink-0">
               <CreditCard className="size-4 text-muted-foreground" />
@@ -320,7 +322,11 @@ export function PaymentEntryFormModal({
               onClick={() => setIsFullscreen((p) => !p)}
               className="size-7"
             >
-              {isFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+              {isFullscreen ? (
+                <Minimize2 className="size-3.5" />
+              ) : (
+                <Maximize2 className="size-3.5" />
+              )}
             </Button>
             <Button
               type="button"
@@ -334,7 +340,7 @@ export function PaymentEntryFormModal({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+        <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div className="space-y-1.5">
               <Label className="text-xs text-muted-foreground">Payment Type</Label>
@@ -490,37 +496,40 @@ export function PaymentEntryFormModal({
           {!readOnly && outstandingInvoices.length > 0 && (
             <div className="space-y-2 rounded-lg border border-border/60 p-3">
               <Label className="text-xs font-semibold">Outstanding Sales Invoices</Label>
-              <Table>
-                <TableHeader>
-                  <TableRow className="text-[11px]">
-                    <TableHead className="w-[40px]" />
-                    <TableHead>Invoice</TableHead>
-                    <TableHead>Date</TableHead>
-                    <TableHead className="text-right">Outstanding</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {outstandingInvoices.map((inv) => {
-                    const checked = references.some((r) => r.reference_name === inv.name);
-                    return (
-                      <TableRow key={inv.name} className="text-xs">
-                        <TableCell>
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleInvoiceAllocation(inv)}
-                          />
-                        </TableCell>
-                        <TableCell className="font-medium">{inv.name}</TableCell>
-                        <TableCell>{inv.posting_date || "—"}</TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {inv.currency || "PKR"} {Number(inv.outstanding_amount || 0).toLocaleString()}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
+              <div className="overflow-x-auto">
+                <Table className="min-w-[520px]">
+                  <TableHeader>
+                    <TableRow className="text-[11px]">
+                      <TableHead className="w-[40px]" />
+                      <TableHead>Invoice</TableHead>
+                      <TableHead>Date</TableHead>
+                      <TableHead className="text-right">Outstanding</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {outstandingInvoices.map((inv) => {
+                      const checked = references.some((r) => r.reference_name === inv.name);
+                      return (
+                        <TableRow key={inv.name} className="text-xs">
+                          <TableCell>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleInvoiceAllocation(inv)}
+                            />
+                          </TableCell>
+                          <TableCell className="font-medium">{inv.name}</TableCell>
+                          <TableCell>{inv.posting_date || "—"}</TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {inv.currency || "PKR"}{" "}
+                            {Number(inv.outstanding_amount || 0).toLocaleString()}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
             </div>
           )}
 
@@ -563,8 +572,14 @@ export function PaymentEntryFormModal({
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-border/40">
-          <Button type="button" variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+        <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 px-4 sm:px-5 py-3 border-t border-border/40">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="w-full sm:w-auto"
+            onClick={() => onOpenChange(false)}
+          >
             {readOnly ? "Close" : "Cancel"}
           </Button>
           {!readOnly && (
@@ -573,6 +588,7 @@ export function PaymentEntryFormModal({
                 type="button"
                 variant="outline"
                 size="sm"
+                className="w-full sm:w-auto"
                 disabled={isBusy}
                 onClick={() => void handleSave(false)}
               >
@@ -585,6 +601,7 @@ export function PaymentEntryFormModal({
                 type="button"
                 variant="contrast"
                 size="sm"
+                className="w-full sm:w-auto"
                 disabled={isBusy}
                 onClick={() => void handleSave(true)}
               >

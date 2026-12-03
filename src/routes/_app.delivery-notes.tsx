@@ -18,11 +18,7 @@ import {
 import { Page, PageHeader } from "@/components/page-header";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DeliveryNoteFormModal } from "@/components/erp/delivery-note-form-modal";
-import {
-  ErpEmptyState,
-  ErpLoadingState,
-  ErpStatusBadge,
-} from "@/components/erp/erp-list-helpers";
+import { ErpEmptyState, ErpLoadingState, ErpStatusBadge } from "@/components/erp/erp-list-helpers";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -71,9 +67,14 @@ function DeliveryNotesPage() {
   const [editing, setEditing] = useState<DeliveryNoteRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeliveryNoteRecord | null>(null);
 
-  const { data: rows = [], isLoading, isFetching, isError, error, refetch } = useQuery(
-    deliveryNotesListOptions(debouncedSearch),
-  );
+  const {
+    data: rows = [],
+    isLoading,
+    isFetching,
+    isError,
+    error,
+    refetch,
+  } = useQuery(deliveryNotesListOptions(debouncedSearch));
   const submitMutation = useSubmitDeliveryNote();
   const cancelMutation = useCancelDeliveryNote();
   const deleteMutation = useDeleteDeliveryNote();
@@ -112,8 +113,8 @@ function DeliveryNotesPage() {
           </Button>
         }
         filters={
-          <div className="flex items-center gap-2 w-full">
-            <div className="relative flex-1 min-w-0 sm:max-w-[260px]">
+          <div className="flex flex-wrap items-center gap-2 w-full">
+            <div className="relative flex-1 min-w-[160px] sm:max-w-[260px]">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={searchInput}
@@ -198,7 +199,9 @@ function DeliveryNotesPage() {
                     <TableHead className="hidden sm:table-cell w-[130px] text-xs font-semibold whitespace-nowrap">
                       Posting Date
                     </TableHead>
-                    <TableHead className="w-[70px] text-right text-xs font-semibold">Actions</TableHead>
+                    <TableHead className="w-[70px] text-right text-xs font-semibold">
+                      Actions
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -269,34 +272,34 @@ function DeliveryNotesPage() {
                                 <span>Submit Delivery Note</span>
                               </DropdownMenuItem>
                             )}
-                        {r.docstatus === 1 && (
-                          <DropdownMenuItem
-                            className="cursor-pointer gap-2 text-amber-700 dark:text-amber-400"
-                            onClick={() => void cancelMutation.mutateAsync(r.name)}
-                          >
-                            <XCircle className="size-3.5" />
-                            <span>Cancel</span>
-                          </DropdownMenuItem>
-                        )}
-                        {r.docstatus === 0 && (
-                          <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              className="cursor-pointer gap-2 text-destructive focus:text-destructive"
-                              onClick={() => setDeleteTarget(r)}
-                            >
-                              <Trash2 className="size-3.5" />
-                              <span>Delete</span>
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                            {r.docstatus === 1 && (
+                              <DropdownMenuItem
+                                className="cursor-pointer gap-2 text-amber-700 dark:text-amber-400"
+                                onClick={() => void cancelMutation.mutateAsync(r.name)}
+                              >
+                                <XCircle className="size-3.5" />
+                                <span>Cancel</span>
+                              </DropdownMenuItem>
+                            )}
+                            {r.docstatus === 0 && (
+                              <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  className="cursor-pointer gap-2 text-destructive focus:text-destructive"
+                                  onClick={() => setDeleteTarget(r)}
+                                >
+                                  <Trash2 className="size-3.5" />
+                                  <span>Delete</span>
+                                </DropdownMenuItem>
+                              </>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             </div>
           </div>
         )}

@@ -133,6 +133,9 @@ export function UserNotificationSettingsPanel({
             salesOrders: true,
             leads: true,
             tasks: true,
+            customerInquiries: true,
+            deliveryNotes: true,
+            paymentEntries: true,
             otherRecords: true,
           };
           break;
@@ -144,6 +147,9 @@ export function UserNotificationSettingsPanel({
             salesOrders: false,
             leads: false,
             tasks: false,
+            customerInquiries: false,
+            deliveryNotes: false,
+            paymentEntries: false,
             otherRecords: false,
           };
           break;
@@ -155,6 +161,9 @@ export function UserNotificationSettingsPanel({
             salesOrders: true,
             leads: false,
             tasks: false,
+            customerInquiries: true,
+            deliveryNotes: true,
+            paymentEntries: true,
             otherRecords: false,
           };
           break;
@@ -166,6 +175,9 @@ export function UserNotificationSettingsPanel({
             salesOrders: false,
             leads: false,
             tasks: false,
+            customerInquiries: false,
+            deliveryNotes: false,
+            paymentEntries: false,
             otherRecords: false,
           };
           break;
@@ -712,6 +724,69 @@ export function UserNotificationSettingsPanel({
               </Label>
               <p className="text-[11px] text-muted-foreground">
                 When commercial sales orders are confirmed or executed.
+              </p>
+            </div>
+          </div>
+
+          {/* Customer Inquiries */}
+          <div className="flex items-start gap-3 p-2.5 rounded-lg border border-border/60">
+            <Checkbox
+              id="user-event-customer-inquiries"
+              checked={formState.events.customerInquiries}
+              onCheckedChange={(c) => handleToggleEvent("customerInquiries", Boolean(c))}
+              className="mt-0.5"
+            />
+            <div className="space-y-0.5">
+              <Label
+                htmlFor="user-event-customer-inquiries"
+                className="text-xs font-semibold text-foreground cursor-pointer"
+              >
+                Customer Inquiries
+              </Label>
+              <p className="text-[11px] text-muted-foreground">
+                When a customer inquiry is created, updated, submitted, or cancelled.
+              </p>
+            </div>
+          </div>
+
+          {/* Delivery Notes */}
+          <div className="flex items-start gap-3 p-2.5 rounded-lg border border-border/60">
+            <Checkbox
+              id="user-event-delivery-notes"
+              checked={formState.events.deliveryNotes}
+              onCheckedChange={(c) => handleToggleEvent("deliveryNotes", Boolean(c))}
+              className="mt-0.5"
+            />
+            <div className="space-y-0.5">
+              <Label
+                htmlFor="user-event-delivery-notes"
+                className="text-xs font-semibold text-foreground cursor-pointer"
+              >
+                Delivery Notes
+              </Label>
+              <p className="text-[11px] text-muted-foreground">
+                When delivery notes are created, updated, submitted, or cancelled.
+              </p>
+            </div>
+          </div>
+
+          {/* Payment Entries */}
+          <div className="flex items-start gap-3 p-2.5 rounded-lg border border-border/60">
+            <Checkbox
+              id="user-event-payment-entries"
+              checked={formState.events.paymentEntries}
+              onCheckedChange={(c) => handleToggleEvent("paymentEntries", Boolean(c))}
+              className="mt-0.5"
+            />
+            <div className="space-y-0.5">
+              <Label
+                htmlFor="user-event-payment-entries"
+                className="text-xs font-semibold text-foreground cursor-pointer"
+              >
+                Payment Entries &amp; Routings
+              </Label>
+              <p className="text-[11px] text-muted-foreground">
+                When payment entries or payment routings are created, updated, submitted, or cancelled.
               </p>
             </div>
           </div>

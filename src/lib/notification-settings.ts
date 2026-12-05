@@ -45,6 +45,9 @@ export interface UserNotificationEvents {
   salesOrders: boolean;
   leads: boolean;
   tasks: boolean;
+  customerInquiries: boolean;
+  deliveryNotes: boolean;
+  paymentEntries: boolean;
   otherRecords: boolean;
 }
 
@@ -79,6 +82,9 @@ export interface FrappeUserNotificationRow {
   sales_orders?: number | boolean;
   leads?: number | boolean;
   tasks?: number | boolean;
+  customer_inquiries?: number | boolean;
+  delivery_notes?: number | boolean;
+  payment_entries?: number | boolean;
   other_records?: number | boolean;
   notify_own_actions?: number | boolean;
 }
@@ -98,6 +104,9 @@ export const DEFAULT_NOTIFICATION_EVENTS: UserNotificationEvents = {
   salesOrders: true,
   leads: true,
   tasks: true,
+  customerInquiries: true,
+  deliveryNotes: true,
+  paymentEntries: true,
   otherRecords: true,
 };
 
@@ -176,6 +185,18 @@ export function fromFrappeUserRow(
         row.leads !== undefined ? Boolean(Number(row.leads)) : defaults.events.leads,
       tasks:
         row.tasks !== undefined ? Boolean(Number(row.tasks)) : defaults.events.tasks,
+      customerInquiries:
+        row.customer_inquiries !== undefined
+          ? Boolean(Number(row.customer_inquiries))
+          : defaults.events.customerInquiries,
+      deliveryNotes:
+        row.delivery_notes !== undefined
+          ? Boolean(Number(row.delivery_notes))
+          : defaults.events.deliveryNotes,
+      paymentEntries:
+        row.payment_entries !== undefined
+          ? Boolean(Number(row.payment_entries))
+          : defaults.events.paymentEntries,
       otherRecords:
         row.other_records !== undefined
           ? Boolean(Number(row.other_records))
@@ -205,6 +226,9 @@ export function toFrappeUserRow(
     sales_orders: settings.events.salesOrders ? 1 : 0,
     leads: settings.events.leads ? 1 : 0,
     tasks: settings.events.tasks ? 1 : 0,
+    customer_inquiries: settings.events.customerInquiries ? 1 : 0,
+    delivery_notes: settings.events.deliveryNotes ? 1 : 0,
+    payment_entries: settings.events.paymentEntries ? 1 : 0,
     other_records: settings.events.otherRecords ? 1 : 0,
     notify_own_actions: settings.notifyOwnActions ? 1 : 0,
   };
@@ -245,6 +269,9 @@ export function getLocalUserNotificationSettings(
         salesOrders: parsed.events?.salesOrders ?? defaults.events.salesOrders,
         leads: parsed.events?.leads ?? defaults.events.leads,
         tasks: parsed.events?.tasks ?? defaults.events.tasks,
+        customerInquiries: parsed.events?.customerInquiries ?? defaults.events.customerInquiries,
+        deliveryNotes: parsed.events?.deliveryNotes ?? defaults.events.deliveryNotes,
+        paymentEntries: parsed.events?.paymentEntries ?? defaults.events.paymentEntries,
         otherRecords: parsed.events?.otherRecords ?? defaults.events.otherRecords,
       },
     };

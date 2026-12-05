@@ -12,7 +12,13 @@ export function DashboardKpiCard({ data }: DashboardKpiCardProps) {
   const suffix = data.suffix ?? "";
   const num = typeof data.value === "number" ? data.value : 0;
 
-  const delta = data.delta ?? 0;
+  const rawDelta = data.delta ?? 0;
+  const delta =
+    typeof rawDelta === "number" && Number.isFinite(rawDelta)
+      ? Math.abs(rawDelta) >= 100
+        ? Math.round(rawDelta)
+        : Math.round(rawDelta * 10) / 10
+      : 0;
   const deltaSuffix = data.deltaSuffix ?? "%";
   const isPositive = delta > 0;
   const isNegative = delta < 0;
@@ -89,7 +95,8 @@ export function DashboardKpiCard({ data }: DashboardKpiCardProps) {
             {isNegative && <TrendingDown className="h-3 w-3" />}
             {!isPositive && !isNegative && <Minus className="h-3 w-3" />}
             <span>
-              {delta > 0 ? `+${delta}` : delta}
+              {delta > 0 ? "+" : delta < 0 ? "-" : ""}
+              {Math.abs(delta).toLocaleString("en-PK")}
               {deltaSuffix}
             </span>
           </div>

@@ -109,6 +109,9 @@ describe("User Notification Settings & Frappe Child Table Mapping", () => {
           salesOrders: true,
           leads: true,
           tasks: false,
+          customerInquiries: true,
+          deliveryNotes: false,
+          paymentEntries: true,
           otherRecords: true,
         },
       };

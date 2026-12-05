@@ -366,7 +366,7 @@ function CustomerInquiriesPage() {
                         </div>
                       </TableCell>
                       <TableCell className="whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                        <ErpStatusBadge status={r.status} docstatus={r.docstatus} />
+                        <ErpStatusBadge status={r.status ?? undefined} docstatus={r.docstatus} />
                       </TableCell>
                       <TableCell className="hidden md:table-cell text-xs text-muted-foreground whitespace-nowrap">
                         {r.required_date || "—"}

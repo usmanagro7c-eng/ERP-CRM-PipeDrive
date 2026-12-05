@@ -85,7 +85,11 @@ function DashboardPage() {
 
   // Separate KPI number widgets and chart widgets
   const numberWidgets = useMemo(() => {
-    return widgets.filter((w) => w.type === "number_chart" && w.data);
+    return widgets.filter((w) => {
+      if (w.type !== "number_chart" || !w.data) return false;
+      const title = String((w.data as { title?: unknown }).title ?? "").toLowerCase();
+      return !title.includes("lead");
+    });
   }, [widgets]);
 
   // Map of chart widgets by name
@@ -111,7 +115,6 @@ function DashboardPage() {
   const funnelWidget = chartMap.get("funnel_conversion");
   const dealsByStageWidget = chartMap.get("deals_by_stage_donut");
   const lostDealReasonsWidget = chartMap.get("lost_deal_reasons");
-  const leadsBySourceWidget = chartMap.get("leads_by_source");
   const dealsBySourceWidget = chartMap.get("deals_by_source");
   const dealsByTerritoryWidget = chartMap.get("deals_by_territory");
   const dealsBySalespersonWidget = chartMap.get("deals_by_salesperson");
@@ -281,14 +284,7 @@ function DashboardPage() {
                 />
               )}
 
-              {/* Row 3: Leads by Source & Deals by Source */}
-              {leadsBySourceWidget?.data && (
-                <div className="h-full">
-                  <DashboardDonutChart
-                    data={leadsBySourceWidget.data as unknown as DashboardDonutChartData}
-                  />
-                </div>
-              )}
+              {/* Row 3: Deals by Source (Leads by Source hidden) */}
 
               {dealsBySourceWidget?.data && (
                 <div className="h-full">

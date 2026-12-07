@@ -35,6 +35,8 @@ import { SalesOrderTable } from "@/components/sales-orders/sales-order-table";
 import { SalesOrderKanban } from "@/components/sales-orders/sales-order-kanban";
 import { SalesOrderGrid } from "@/components/sales-orders/sales-order-grid";
 import { SalesOrderFormModal } from "@/components/sales-orders/sales-order-form-modal";
+import { DeliveryNoteFormModal } from "@/components/erp/delivery-note-form-modal";
+import { PaymentEntryFormModal } from "@/components/erp/payment-entry-form-modal";
 import {
   salesOrderCountOptions,
   salesOrderListOptions,
@@ -127,6 +129,10 @@ function SalesOrdersPage() {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<SalesOrder | null>(null);
+  const [deliveryNoteOpen, setDeliveryNoteOpen] = useState(false);
+  const [deliveryNoteInitial, setDeliveryNoteInitial] = useState<{ customer?: string } | null>(null);
+  const [paymentEntryOpen, setPaymentEntryOpen] = useState(false);
+  const [paymentEntryInitial, setPaymentEntryInitial] = useState<{ customer?: string } | null>(null);
 
   useEffect(() => {
     if (!search.view) {
@@ -441,6 +447,14 @@ function SalesOrdersPage() {
                 loading={isLoading}
                 onEdit={handleEditOrder}
                 onCreate={handleOpenCreate}
+                onCreateDeliveryNote={(row) => {
+                  setDeliveryNoteInitial({ customer: row.customer || row.customer_name || "" });
+                  setDeliveryNoteOpen(true);
+                }}
+                onCreatePaymentEntry={(row) => {
+                  setPaymentEntryInitial({ customer: row.customer || row.customer_name || "" });
+                  setPaymentEntryOpen(true);
+                }}
               />
             </div>
             {totalCount > 0 && (
@@ -510,6 +524,22 @@ function SalesOrdersPage() {
 
       {/* Create / Edit Sales Order Modal */}
       <SalesOrderFormModal open={createOpen} onOpenChange={setCreateOpen} order={selectedOrder} />
+      <DeliveryNoteFormModal
+        open={deliveryNoteOpen}
+        onOpenChange={(open) => {
+          setDeliveryNoteOpen(open);
+          if (!open) setDeliveryNoteInitial(null);
+        }}
+        initialValues={deliveryNoteInitial}
+      />
+      <PaymentEntryFormModal
+        open={paymentEntryOpen}
+        onOpenChange={(open) => {
+          setPaymentEntryOpen(open);
+          if (!open) setPaymentEntryInitial(null);
+        }}
+        initialValues={paymentEntryInitial}
+      />
     </Page>
   );
 }

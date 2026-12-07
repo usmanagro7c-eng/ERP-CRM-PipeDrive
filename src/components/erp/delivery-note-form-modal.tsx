@@ -41,10 +41,15 @@ import type {
 } from "@/lib/erp-modules-api";
 import { cn } from "@/lib/utils";
 
+interface DeliveryNoteInitialValues {
+  customer?: string;
+}
+
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   deliveryNote?: DeliveryNoteRecord | null;
+  initialValues?: DeliveryNoteInitialValues | null;
 }
 
 interface ItemRow {
@@ -91,7 +96,7 @@ function amountText(value: number, currency = ""): string {
   return `${currency ? `${currency} ` : ""}${amount.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 }
 
-export function DeliveryNoteFormModal({ open, onOpenChange, deliveryNote }: Props) {
+export function DeliveryNoteFormModal({ open, onOpenChange, deliveryNote, initialValues }: Props) {
   const { data: customers = [] } = useQuery(customersListOptions());
   const { data: companies = [] } = useQuery(companiesListOptions());
   const { data: priceLists = [] } = useQuery(sellingPriceListsOptions());

@@ -39,11 +39,16 @@ import {
   useSubmitPaymentDocument,
 } from "@/hooks/use-erp-modules";
 
+interface PaymentEntryInitialValues {
+  customer?: string;
+}
+
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   paymentEntry?: PaymentEntryRecord | PaymentListRecord | null;
   paymentDoctype?: PaymentDoctype;
+  initialValues?: PaymentEntryInitialValues | null;
 }
 
 function today(): string {
@@ -95,7 +100,7 @@ function valuesFromRecord(
   };
 }
 
-export function PaymentEntryFormModal({ open, onOpenChange, paymentEntry, paymentDoctype }: Props) {
+export function PaymentEntryFormModal({ open, onOpenChange, paymentEntry, paymentDoctype, initialValues }: Props) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [options, setOptions] = useState<erpApi.PaymentOptions | null>(null);
   const [values, setValues] = useState<PaymentFormValues>(erpApi.emptyPaymentForm());
@@ -232,9 +237,18 @@ export function PaymentEntryFormModal({ open, onOpenChange, paymentEntry, paymen
         if (!name) {
           setRecord(null);
           setRecordDoctype(null);
+          const initialCustomer = initialValues?.customer?.trim() || "";
+          const initialCustomerName =
+            loaded.customers.find((c) => c.name === initialCustomer)?.customer_name || initialCustomer;
+          if (initialCustomer && !loaded.customers.some((c) => c.name === initialCustomer)) {
+            loaded.customers.push({ name: initialCustomer, customer_name: initialCustomerName });
+            setOptions({ ...loaded, customers: [...loaded.customers] });
+          }
           setValues({
             ...erpApi.emptyPaymentForm(),
             company: loaded.companies.length === 1 ? (loaded.companies[0]?.name ?? "") : "",
+            customer: initialCustomer,
+            customerName: initialCustomerName,
           });
           return;
         }
@@ -276,7 +290,7 @@ export function PaymentEntryFormModal({ open, onOpenChange, paymentEntry, paymen
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, paymentEntry?.name, entryRecordDoctype]);
+  }, [open, paymentEntry?.name, entryRecordDoctype, initialValues?.customer]);
 
   function setField<K extends keyof PaymentFormValues>(field: K, value: PaymentFormValues[K]) {
     setValues((c) => ({ ...c, [field]: value }));

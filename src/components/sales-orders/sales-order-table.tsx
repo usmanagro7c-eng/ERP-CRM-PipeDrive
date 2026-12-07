@@ -8,8 +8,10 @@ import {
   Loader2,
   Clock,
   Check,
+  CreditCard,
   Plus,
   Edit,
+  Truck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -36,6 +38,8 @@ interface SalesOrderTableProps {
   loading?: boolean;
   onEdit?: (order: SalesOrder) => void;
   onCreate?: () => void;
+  onCreateDeliveryNote?: (order: SalesOrder) => void;
+  onCreatePaymentEntry?: (order: SalesOrder) => void;
 }
 
 export function SalesOrderStatusBadge({ status }: { status: string }) {
@@ -79,7 +83,14 @@ export function SalesOrderStatusBadge({ status }: { status: string }) {
   );
 }
 
-export function SalesOrderTable({ rows, loading, onEdit, onCreate }: SalesOrderTableProps) {
+export function SalesOrderTable({
+  rows,
+  loading,
+  onEdit,
+  onCreate,
+  onCreateDeliveryNote,
+  onCreatePaymentEntry,
+}: SalesOrderTableProps) {
   const submitMutation = useSubmitSalesOrder();
   const [activeActionId, setActiveActionId] = useState<string | null>(null);
 
@@ -222,6 +233,18 @@ export function SalesOrderTable({ rows, loading, onEdit, onCreate }: SalesOrderT
                         >
                           <CheckCircle2 className="size-3.5 text-emerald-700 dark:text-emerald-400" />
                           <span>Submit Order</span>
+                        </DropdownMenuItem>
+                      )}
+                      {onCreateDeliveryNote && (
+                        <DropdownMenuItem onClick={() => onCreateDeliveryNote(row)} className="gap-2 cursor-pointer">
+                          <Truck className="size-3.5" />
+                          <span>Create Delivery Note</span>
+                        </DropdownMenuItem>
+                      )}
+                      {onCreatePaymentEntry && (
+                        <DropdownMenuItem onClick={() => onCreatePaymentEntry(row)} className="gap-2 cursor-pointer">
+                          <CreditCard className="size-3.5" />
+                          <span>Create Payment Entry</span>
                         </DropdownMenuItem>
                       )}
                     </DropdownMenuContent>

@@ -4,7 +4,6 @@ import { ensureCloudflareEnv } from "@/lib/cloudflare-bindings";
 import { clientIp, loginAttemptKey, resolveLoginRateLimiter } from "@/lib/login-rate-limit";
 import {
   erpnextBaseUrl,
-  frappeBaseUrl,
   isDedicatedSystemUser,
   isSystemUserRoles,
   isUserAllowed,
@@ -20,9 +19,9 @@ import {
 } from "@/lib/session";
 
 /**
- * Sign in with a Frappe / ERP Backend username + password. The credentials are verified against
- * the CRM Backend site (dev03) with an automatic fallback to ERP Backend (dev06); we keep a signed,
- * HttpOnly session cookie carrying the user's id, display name, roles, and isSystemUser flag.
+ * Sign in with an ERP Backend username + password. Credentials are verified only against
+ * the ERP Backend site (dev06); we keep a signed, HttpOnly session cookie carrying the user's
+ * id, display name, roles, and system-user flags.
  *
  * Failed attempts are rate limited per IP + username (see lib/login-rate-limit.ts).
  */
@@ -62,14 +61,17 @@ async function login(request: Request): Promise<Response> {
     );
   }
 
-  const primaryBase = frappeBaseUrl();
-  const secondaryBase = erpnextBaseUrl();
+  const effectiveBase = erpnextBaseUrl();
+  if (!effectiveBase) {
+    return jsonResponse(
+      { error: "Server is not configured: set ERPNEXT_BASE_URL for ERP backend login." },
+      503,
+    );
+  }
 
-  let effectiveBase = primaryBase;
   let loginResponse: Response;
-
   try {
-    loginResponse = await fetch(`${primaryBase}/api/method/login`, {
+    loginResponse = await fetch(`${effectiveBase}/api/method/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ usr, pwd }),
@@ -77,24 +79,6 @@ async function login(request: Request): Promise<Response> {
     });
   } catch {
     loginResponse = new Response(null, { status: 502 });
-  }
-
-  // If primary site fails with any error and secondary is configured, try secondary (ERP Backend)
-  if (!loginResponse.ok && secondaryBase && secondaryBase !== primaryBase) {
-    try {
-      const secondaryResponse = await fetch(`${secondaryBase}/api/method/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ usr, pwd }),
-        signal: AbortSignal.timeout(20_000),
-      });
-      if (secondaryResponse.ok) {
-        loginResponse = secondaryResponse;
-        effectiveBase = secondaryBase;
-      }
-    } catch {
-      // keep primary response
-    }
   }
 
   if (loginResponse.status === 401 || loginResponse.status === 403) {

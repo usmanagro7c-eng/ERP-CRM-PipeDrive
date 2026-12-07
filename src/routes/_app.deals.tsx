@@ -68,6 +68,7 @@ import {
   serializeRecordFilterSearch,
 } from "@/lib/record-filters";
 import { cn } from "@/lib/utils";
+import { formatCurrency } from "@/components/deals/deal-stage-badge";
 
 const PAGE_SIZE = 20;
 const KANBAN_PAGE_SIZE = 100;
@@ -477,6 +478,39 @@ function DealsPage() {
   });
 
   const visibleRows = emptyMatch ? [] : (listQuery.data ?? []);
+
+  const pipelineSummary = useMemo(() => {
+    const stageByName = new Map(stages.map((s) => [s.name, s]));
+    let openCount = 0;
+    let wonCount = 0;
+    let lostCount = 0;
+    let openValue = 0;
+    let wonValue = 0;
+    let weightedValue = 0;
+
+    for (const row of visibleRows) {
+      const status = String(row["status"] ?? "").trim();
+      const stage = stageByName.get(status);
+      const value = Number(row["deal_value"]) || 0;
+      const probability = Number(row["probability"] ?? stage?.probability ?? 0) || 0;
+      const type = (stage?.type || "").toLowerCase();
+      const isWon = type === "won" || status.toLowerCase() === "won";
+      const isLost = type === "lost" || status.toLowerCase() === "lost";
+
+      if (isWon) {
+        wonCount += 1;
+        wonValue += value;
+      } else if (isLost) {
+        lostCount += 1;
+      } else {
+        openCount += 1;
+        openValue += value;
+        weightedValue += value * (probability / 100);
+      }
+    }
+
+    return { openCount, wonCount, lostCount, openValue, wonValue, weightedValue, total: visibleRows.length };
+  }, [visibleRows, stages]);
   const total = emptyMatch ? 0 : (countQuery.data ?? 0);
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const firstRow = total === 0 ? 0 : (page - 1) * pageSize + 1;
@@ -606,23 +640,24 @@ function DealsPage() {
           </div>
         }
         filters={
-          <div className="flex items-center gap-2 w-full">
-            <form onSubmit={submitSearch} className="relative flex-1 min-w-0 sm:max-w-[260px]">
+          <div className="flex flex-col gap-2 w-full sm:flex-row sm:items-center">
+            <form onSubmit={submitSearch} className="relative w-full sm:flex-1 sm:min-w-0 sm:max-w-[260px]">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
-                placeholder="Search"
+                placeholder="Search deals"
                 aria-label="Search deals"
                 className="h-9 sm:h-8 pl-8 pr-3 text-sm sm:text-xs bg-background/70 border-border/70 w-full"
               />
             </form>
 
-            <Select
-              value={statusFilter}
-              onValueChange={(val) => setStatusFilter(val === "all" ? "" : val)}
-            >
-              <SelectTrigger aria-label="Filter by status" className="h-9 sm:h-8 text-xs px-2.5 bg-background/70 border-border/70 w-[116px] sm:w-[140px] shrink-0">
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <Select
+                value={statusFilter}
+                onValueChange={(val) => setStatusFilter(val === "all" ? "" : val)}
+              >
+                <SelectTrigger aria-label="Filter by status" className="h-9 sm:h-8 text-xs px-2.5 bg-background/70 border-border/70 flex-1 min-w-0 sm:w-[140px] sm:flex-none">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
@@ -659,6 +694,7 @@ function DealsPage() {
             >
               <RefreshCw className="size-4 sm:size-3.5" />
             </Button>
+            </div>
 
             {activeView === "table" && meta && (
               <ColumnChooser
@@ -696,8 +732,8 @@ function DealsPage() {
       {/* Main Content Area */}
       <div
         className={cn(
-          "flex-1 min-h-0",
-          activeView === "kanban" ? "overflow-hidden p-3 sm:p-6" : "overflow-auto p-3 sm:p-6",
+          "flex-1 min-h-0 flex flex-col",
+          activeView === "kanban" ? "overflow-auto sm:overflow-hidden p-3 sm:p-6" : "overflow-auto p-3 sm:p-6",
         )}
       >
         {error ? (
@@ -721,6 +757,28 @@ function DealsPage() {
               </Button>
             </AlertDescription>
           </Alert>
+        ) : null}
+
+        {meta && !error ? (
+          <div className="mb-3 sm:mb-4 -mx-3 px-3 sm:mx-0 sm:px-0 shrink-0">
+            <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-cols-3 xl:grid-cols-6 sm:overflow-visible sm:pb-0">
+              {[
+                { label: "Open deals", value: String(pipelineSummary.openCount), tone: "" },
+                { label: "Pipeline value", value: formatCurrency(pipelineSummary.openValue, "PKR"), tone: "", title: formatCurrency(pipelineSummary.openValue, "PKR") },
+                { label: "Weighted", value: formatCurrency(pipelineSummary.weightedValue, "PKR"), tone: "", title: formatCurrency(pipelineSummary.weightedValue, "PKR") },
+                { label: "Won deals", value: String(pipelineSummary.wonCount), tone: "text-emerald-600 dark:text-emerald-400" },
+                { label: "Won value", value: formatCurrency(pipelineSummary.wonValue, "PKR"), tone: "text-emerald-600 dark:text-emerald-400", title: formatCurrency(pipelineSummary.wonValue, "PKR") },
+                { label: "Lost", value: String(pipelineSummary.lostCount), tone: "text-muted-foreground" },
+              ].map((item) => (
+                <div key={item.label} className="min-w-[128px] sm:min-w-0 rounded-xl border border-border/70 bg-card px-3 py-2 sm:py-2.5">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-muted-foreground whitespace-nowrap">{item.label}</p>
+                  <p className={cn("mt-1 text-base sm:text-lg font-semibold tabular-nums truncate text-foreground", item.tone)} title={item.title ?? item.value}>
+                    {item.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
         ) : null}
 
         {/* View Switcher Output */}
@@ -795,7 +853,7 @@ function DealsPage() {
 
               {/* Pagination for Table view */}
               {total > 0 && (
-                <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground px-2">
+                <div className="flex flex-col gap-3 text-xs text-muted-foreground px-1 sm:px-2 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-center gap-1 bg-muted/40 p-1 rounded-lg border border-border">
                     {[20, 50, 100].map((size) => (
                       <button

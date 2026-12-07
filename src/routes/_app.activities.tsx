@@ -72,6 +72,7 @@ function ActivitiesPage() {
   // Search input state
   const [searchTitle, setSearchTitle] = useState(search.q ?? "");
   const [pageSize, setPageSize] = useState<number>(20);
+  const [dueFilter, setDueFilter] = useState<"all" | "overdue" | "today" | "upcoming">("all");
 
   useEffect(() => {
     setSearchTitle(search.q ?? "");
@@ -91,7 +92,8 @@ function ActivitiesPage() {
     q ||
       (search.priority && search.priority !== "all") ||
       (search.status && search.status !== "all") ||
-      (search.assigned_to && search.assigned_to !== "all"),
+      (search.assigned_to && search.assigned_to !== "all") ||
+      dueFilter !== "all",
   );
 
   // Build filters matching CRM Backend
@@ -133,6 +135,26 @@ function ActivitiesPage() {
 
   const error = metaQuery.error ?? listQuery.error;
   const loading = metaQuery.isPending || (listQuery.isPending && Boolean(meta));
+
+  const visibleRows = useMemo(() => {
+    const rows = listQuery.data ?? [];
+    if (dueFilter === "all") return rows;
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    return rows.filter((row) => {
+      const status = String(row["status"] ?? "").toLowerCase();
+      if (status === "done" || status === "completed" || status === "canceled" || status === "cancelled") return false;
+      const raw = row["due_date"];
+      if (typeof raw !== "string" || !raw) return false;
+      const d = new Date(raw);
+      if (Number.isNaN(d.getTime())) return false;
+      if (dueFilter === "overdue") return d < todayStart;
+      if (dueFilter === "today") return d >= todayStart && d < todayEnd;
+      if (dueFilter === "upcoming") return d >= todayEnd;
+      return true;
+    });
+  }, [listQuery.data, dueFilter]);
 
   function handleFilterChange(key: "priority" | "status" | "assigned_to", value: string) {
     void navigate({
@@ -227,6 +249,18 @@ function ActivitiesPage() {
               </SelectContent>
             </Select>
 
+            <Select value={dueFilter} onValueChange={(val) => setDueFilter(val as "all" | "overdue" | "today" | "upcoming")}>
+              <SelectTrigger aria-label="Filter by due date" className="h-9 sm:h-8 text-xs flex-1 sm:flex-none sm:w-[130px] bg-background/70 border-border/70">
+                <SelectValue placeholder="Due date" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all" className="text-xs">All due dates</SelectItem>
+                <SelectItem value="overdue" className="text-xs">Overdue</SelectItem>
+                <SelectItem value="today" className="text-xs">Due today</SelectItem>
+                <SelectItem value="upcoming" className="text-xs">Upcoming</SelectItem>
+              </SelectContent>
+            </Select>
+
             <div className="flex items-center gap-1 ml-auto">
               {hasActiveFilters && (
                 <Button
@@ -235,7 +269,10 @@ function ActivitiesPage() {
                   onClick={() =>
                     void navigate({
                       search: (prev) => ({ ...prev, q: undefined, priority: undefined, status: undefined, assigned_to: undefined, page: undefined }),
-                    }).then(() => setSearchTitle(""))
+                    }).then(() => {
+                      setSearchTitle("");
+                      setDueFilter("all");
+                    })
                   }
                   className="h-9 sm:h-8 px-2.5 text-xs text-muted-foreground"
                   aria-label="Clear all task filters"
@@ -266,7 +303,7 @@ function ActivitiesPage() {
 
         <div className="flex-1 overflow-y-auto">
           <ActivityTable
-            rows={listQuery.data ?? []}
+            rows={visibleRows}
             sort={sort}
             onSortChange={(nextSort) =>
               void navigate({

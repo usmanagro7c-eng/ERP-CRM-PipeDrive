@@ -500,7 +500,21 @@ export function DealKanban({
     const currentStage = String(deal["status"] ?? "");
     const email = String(deal["email"] || "");
     const phone = String(deal["mobile_no"] || deal["phone"] || "");
+    const nextStep = String(deal["next_step"] ?? "").trim();
     const isDragged = draggedDealName === name;
+
+    const closeDateStr = typeof closeDate === "string" ? closeDate : "";
+    const closeDateObj = closeDateStr ? new Date(closeDateStr) : null;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const isOverdue =
+      !!closeDateObj &&
+      !Number.isNaN(closeDateObj.getTime()) &&
+      closeDateObj < today &&
+      !currentStage.toLowerCase().includes("won") &&
+      !currentStage.toLowerCase().includes("lost");
+    const daysOverdue =
+      isOverdue && closeDateObj ? Math.floor((today.getTime() - closeDateObj.getTime()) / 86400000) : 0;
 
     return (
       <div
@@ -644,12 +658,25 @@ export function DealKanban({
             {formatCurrency(dealValue, dealCurrency)}
           </span>
 
-          {probability !== undefined && probability !== null && (
-            <span className="text-[11px] font-medium text-muted-foreground tabular-nums bg-muted/50 px-1.5 py-0.5 rounded">
-              {Number(probability)}%
-            </span>
-          )}
+          <div className="flex items-center gap-1.5">
+            {isOverdue && (
+              <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded" title={`Overdue by ${daysOverdue} day${daysOverdue === 1 ? "" : "s"}`}>
+                {daysOverdue > 0 ? `${daysOverdue}d overdue` : "Overdue"}
+              </span>
+            )}
+            {probability !== undefined && probability !== null && (
+              <span className="text-[11px] font-medium text-muted-foreground tabular-nums bg-muted/50 px-1.5 py-0.5 rounded">
+                {Number(probability)}%
+              </span>
+            )}
+          </div>
         </div>
+
+        {nextStep && (
+          <p className="mt-2 text-[11px] text-muted-foreground truncate" title={nextStep}>
+            <span className="font-medium text-foreground/80">Next:</span> {nextStep}
+          </p>
+        )}
 
         {/* Quick 1-click action shortcuts (Quote, Phone, Email) */}
         {(onCreateQuotation || phone || email) && (
@@ -700,8 +727,8 @@ export function DealKanban({
         {/* Bottom row: Close date & Owner */}
         <div className="mt-2.5 flex items-center justify-between border-t border-border/50 pt-2.5 text-[11px] text-muted-foreground">
           {closeDate ? (
-            <div className="flex items-center gap-1.5 min-w-0">
-              <Calendar className="size-3.5 opacity-60 shrink-0" />
+            <div className={cn("flex items-center gap-1.5 min-w-0", isOverdue && "text-amber-700 dark:text-amber-400")}>
+              <Calendar className={cn("size-3.5 shrink-0", isOverdue ? "opacity-90" : "opacity-60")} />
               <span className="truncate">{String(closeDate)}</span>
             </div>
           ) : (
@@ -723,25 +750,22 @@ export function DealKanban({
   }
 
   return (
-    <div className="flex flex-1 min-h-0 h-full flex-col space-y-3">
+    <div className="flex flex-1 min-h-[70dvh] sm:min-h-0 sm:h-full flex-col space-y-3">
       {/* Top controls: Group By, Swimlane selector & Pipeline Summary */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 px-0 sm:px-1 shrink-0">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground hidden sm:inline">Pipeline View:</span>
-          <span className="inline-flex items-center gap-1">
-            <AnimatedCounter value={rows.length} className="font-semibold text-foreground font-mono" />
-            <span>deals</span>
-          </span>
-
-          {collapsedCols.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setCollapsedCols([])}
-              className="text-[11px] text-primary hover:underline font-medium cursor-pointer"
-            >
-              Expand all ({collapsedCols.length})
-            </button>
-          )}
+      <div className="shrink-0 px-0 sm:px-1">
+        <div className="flex items-center gap-2 overflow-hidden sm:flex-wrap sm:overflow-visible">
+          <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground shrink-0">
+            <span className="font-medium text-foreground">Pipeline View:</span>
+            {collapsedCols.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setCollapsedCols([])}
+                className="text-[11px] text-primary hover:underline font-medium cursor-pointer whitespace-nowrap"
+              >
+                Expand ({collapsedCols.length})
+              </button>
+            )}
+          </div>
 
           {groupBy === "status" && (
             <Select
@@ -756,8 +780,8 @@ export function DealKanban({
                 await handleRestoreStage(val);
               }}
             >
-              <SelectTrigger className="h-8 text-xs w-full sm:w-36 sm:ml-2" aria-label="Add stage">
-                <SelectValue placeholder="Add stage..." />
+              <SelectTrigger className="h-8 text-xs w-[104px] sm:w-[132px] shrink-0" aria-label="Add stage">
+                <SelectValue placeholder="Add stage" />
               </SelectTrigger>
               <SelectContent>
                 {deletedStages.length === 0 && (
@@ -774,61 +798,12 @@ export function DealKanban({
               </SelectContent>
             </Select>
           )}
-          {addStageDialogOpen && (
-            <Dialog open={addStageDialogOpen} onOpenChange={(open) => setAddStageDialogOpen(open)}>
-              <DialogContent className="p-4">
-                <DialogHeader>
-                  <DialogTitle>Add New Stage</DialogTitle>
-                </DialogHeader>
-                <DialogDescription>Enter a name for the new stage</DialogDescription>
-                <Label className="block text-sm font-medium mb-2">Stage Name</Label>
-                <Input
-                  value={newStageName}
-                  onChange={(event) => setNewStageName(event.target.value)}
-                  placeholder="e.g. Won"
-                  className="w-full mb-3"
-                />
-                <DialogFooter className="justify-end space-x-2">
-                  <Button variant="ghost" onClick={() => setAddStageDialogOpen(false)}>
-                    Cancel
-                  </Button>
-                  <Button
-                    onClick={async () => {
-                      const trimmed = newStageName.trim();
-                      if (!trimmed) {
-                        setAddStageDialogOpen(false);
-                        return;
-                      }
-                      try {
-                        await api.createDealStatus({ deal_status: trimmed });
-                        toast.success(`Stage "${trimmed}" created`);
-                        await queryClient.invalidateQueries({ queryKey: ["deals-statuses"] });
-                      } catch (err) {
-                        toast.error(err instanceof Error ? err.message : "Failed to create stage");
-                      }
-                      setAddStageDialogOpen(false);
-                    }}
-                    disabled={!newStageName.trim()}
-                  >
-                    Create
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
-          )}
-        </div>
 
-        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 sm:gap-3 w-full sm:w-auto">
-          {/* Swimlane Selector */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 min-w-0">
-            <span className="text-[11px] sm:text-xs font-medium text-muted-foreground flex items-center gap-1">
-              <Layers className="size-3.5" />
-              <span className="sm:hidden">Swimlanes</span>
-              <span className="hidden sm:inline">Swimlanes:</span>
-            </span>
+          <div className="inline-flex items-center gap-1.5 min-w-0 flex-1 sm:flex-none">
+            <span className="text-xs font-medium text-foreground shrink-0 whitespace-nowrap">Swimlanes:</span>
             <Select value={swimlaneBy} onValueChange={(val) => setSwimlaneBy(val)}>
-              <SelectTrigger aria-label="Swimlane by" className="h-8 w-full sm:w-36 text-xs">
-                <SelectValue placeholder="Swimlanes..." />
+              <SelectTrigger aria-label="Swimlane by" className="h-8 w-full min-w-0 sm:w-[150px] text-xs">
+                <SelectValue placeholder="Swimlanes" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">None (Standard)</SelectItem>
@@ -849,30 +824,50 @@ export function DealKanban({
               </SelectContent>
             </Select>
           </div>
-
-          {/* Group By Selector */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 min-w-0">
-            <span className="text-[11px] sm:text-xs font-medium text-muted-foreground">
-              <span className="sm:hidden">Group</span>
-              <span className="hidden sm:inline">Group by:</span>
-            </span>
-            <Select value={groupBy} onValueChange={onGroupByChange}>
-              <SelectTrigger aria-label="Group deals by" className="h-8 w-full sm:w-40 text-xs">
-                <SelectValue placeholder="Group by field..." />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="status">Stage (Sales Pipeline)</SelectItem>
-                {groupableFields
-                  .filter((f) => f.fieldname !== "status")
-                  .map((f) => (
-                    <SelectItem key={f.fieldname} value={f.fieldname}>
-                      {fieldLabel(f)}
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
-          </div>
         </div>
+
+        {addStageDialogOpen && (
+          <Dialog open={addStageDialogOpen} onOpenChange={(open) => setAddStageDialogOpen(open)}>
+            <DialogContent className="p-4">
+              <DialogHeader>
+                <DialogTitle>Add New Stage</DialogTitle>
+              </DialogHeader>
+              <DialogDescription>Enter a name for the new stage</DialogDescription>
+              <Label className="block text-sm font-medium mb-2">Stage Name</Label>
+              <Input
+                value={newStageName}
+                onChange={(event) => setNewStageName(event.target.value)}
+                placeholder="e.g. Won"
+                className="w-full mb-3"
+              />
+              <DialogFooter className="justify-end space-x-2">
+                <Button variant="ghost" onClick={() => setAddStageDialogOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  onClick={async () => {
+                    const trimmed = newStageName.trim();
+                    if (!trimmed) {
+                      setAddStageDialogOpen(false);
+                      return;
+                    }
+                    try {
+                      await api.createDealStatus({ deal_status: trimmed });
+                      toast.success(`Stage "${trimmed}" created`);
+                      await queryClient.invalidateQueries({ queryKey: ["deals-statuses"] });
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : "Failed to create stage");
+                    }
+                    setAddStageDialogOpen(false);
+                  }}
+                  disabled={!newStageName.trim()}
+                >
+                  Create
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
 
       {/* Main Board View: Standard Single-Board OR Swimlanes Mode */}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   CheckCircle2,
@@ -40,6 +40,7 @@ interface RecordEmailsTabProps {
   referenceName: string;
   defaultRecipientEmail?: string;
   recordTitle?: string;
+  composeNonce?: number;
 }
 
 function formatEmailDate(dateStr?: string): string {
@@ -72,6 +73,7 @@ export function RecordEmailsTab({
   referenceName,
   defaultRecipientEmail,
   recordTitle,
+  composeNonce = 0,
 }: RecordEmailsTabProps) {
   const {
     data: emails = [],
@@ -90,6 +92,21 @@ export function RecordEmailsTab({
   const [body, setBody] = useState("");
   const [activeTemplateId, setActiveTemplateId] = useState<string>("");
   const [deleteTarget, setDeleteTarget] = useState<RecordEmail | null>(null);
+
+  // When record email loads async, prefill recipient if composer hasn't been customized.
+  useEffect(() => {
+    if (!defaultRecipientEmail) return;
+    setRecipient((prev) => (prev.trim() ? prev : defaultRecipientEmail));
+  }, [defaultRecipientEmail]);
+
+  // Allow parent actions (e.g. "Reply") to open the composer.
+  useEffect(() => {
+    if (!composeNonce) return;
+    if (defaultRecipientEmail) {
+      setRecipient((prev) => (prev.trim() ? prev : defaultRecipientEmail));
+    }
+    setShowComposer(true);
+  }, [composeNonce, defaultRecipientEmail]);
 
   const effectiveRecordLabel = recordTitle || referenceName;
 

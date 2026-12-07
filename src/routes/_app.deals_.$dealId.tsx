@@ -199,6 +199,7 @@ function DealDetailPage() {
   const [salesOrderInitialValues, setSalesOrderInitialValues] =
     useState<SalesOrderInitialValues | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [emailComposeNonce, setEmailComposeNonce] = useState(0);
 
   // Collapsible sections
   const [contactsOpen, setContactsOpen] = useState(true);
@@ -893,10 +894,8 @@ function DealDetailPage() {
                   referenceDoctype={api.DEAL_DOCTYPE}
                   referenceName={dealId}
                   defaultRecipientEmail={email}
-                  recordTitle={
-                    sidebarValues.organization ||
-                    String(deal?.["organization_name"] || deal?.["organization"] || dealId)
-                  }
+                  recordTitle={dealName}
+                  composeNonce={emailComposeNonce}
                 />
               )}
 
@@ -984,6 +983,7 @@ function DealDetailPage() {
               onClick={() => {
                 setActiveTab("emails");
                 window.location.hash = "emails";
+                setEmailComposeNonce((n) => n + 1);
               }}
               className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
             >

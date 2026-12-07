@@ -106,6 +106,20 @@ function formatDueDate(dateStr: unknown): string {
   }
 }
 
+function getDueState(dateStr: unknown, status: string): "overdue" | "today" | "upcoming" | "none" {
+  if (!dateStr || typeof dateStr !== "string") return "none";
+  const s = status.trim().toLowerCase();
+  if (s === "done" || s === "completed" || s === "canceled" || s === "cancelled") return "none";
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return "none";
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  if (d < todayStart) return "overdue";
+  if (d >= todayStart && d < todayEnd) return "today";
+  return "upcoming";
+}
+
 function StatusBadge({ status }: { status: string }) {
   const s = status.trim().toLowerCase();
   let color = "bg-muted text-muted-foreground border-border/40";
@@ -351,6 +365,7 @@ export function ActivityTable({
             const dueDate = row["due_date"];
             const assignedTo = String(row["assigned_to"] ?? "");
             const modified = row["modified"] || row["creation"];
+            const dueState = getDueState(dueDate, status);
 
             return (
               <TableRow
@@ -374,8 +389,24 @@ export function ActivityTable({
                 </TableCell>
 
                 {/* Due Date */}
-                <TableCell className="text-xs text-muted-foreground py-2">
-                  {dueDate ? formatDueDate(dueDate) : "-"}
+                <TableCell className="py-2">
+                  {dueDate ? (
+                    <div className="flex items-center gap-1.5">
+                      <span className={cn(
+                        "text-xs",
+                        dueState === "overdue" && "text-red-600 dark:text-red-400 font-medium",
+                        dueState === "today" && "text-amber-600 dark:text-amber-400 font-medium",
+                        dueState === "upcoming" && "text-muted-foreground",
+                        dueState === "none" && "text-muted-foreground",
+                      )}>
+                        {formatDueDate(dueDate)}
+                      </span>
+                      {dueState === "overdue" && <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-500/10 text-red-600 dark:text-red-400 font-medium">Overdue</span>}
+                      {dueState === "today" && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium">Today</span>}
+                    </div>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">-</span>
+                  )}
                 </TableCell>
 
                 {/* Assigned To */}
@@ -412,6 +443,15 @@ export function ActivityTable({
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-44 text-xs">
                       <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                      {status.toLowerCase() !== "done" && (
+                        <DropdownMenuItem
+                          onClick={() => void saveMutation.mutateAsync({ name, values: { status: "Done" } })}
+                          className="gap-2"
+                        >
+                          <CheckCircle2 className="size-3.5 text-emerald-600" />
+                          <span>Mark as Done</span>
+                        </DropdownMenuItem>
+                      )}
                       {onEdit && (
                         <DropdownMenuItem onClick={() => onEdit(row)}>Edit Task</DropdownMenuItem>
                       )}

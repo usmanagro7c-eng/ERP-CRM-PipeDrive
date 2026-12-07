@@ -361,12 +361,12 @@ function SettingsPage() {
       {/* Main Container */}
       <div className="p-3 sm:p-8 max-w-4xl mx-auto w-full space-y-4 sm:space-y-6">
         {isSystemUser && activeTab === "notifications" && adminNotificationView === "system" && hasChanges && (
-          <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-400">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-400">
             <div className="flex items-center gap-2 min-w-0">
               <AlertCircle className="size-4 shrink-0" />
               <span className="leading-relaxed">Unsaved changes. Save to apply.</span>
             </div>
-            <Button size="sm" onClick={handleSave} className="h-8 text-[11px] px-3 shrink-0">
+            <Button size="sm" onClick={handleSave} className="h-8 text-[11px] px-3 shrink-0 w-full sm:w-auto">
               Save
             </Button>
           </div>
@@ -417,14 +417,15 @@ function SettingsPage() {
                   type="button"
                   onClick={() => setAdminNotificationView("system")}
                   className={cn(
-                    "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex-1 sm:flex-initial justify-center",
+                    "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex-1 sm:flex-initial justify-center min-w-0",
                     adminNotificationView === "system"
                       ? "bg-background text-foreground shadow-2xs font-semibold"
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  <Network className="size-3.5 text-primary" />
-                  <span>System Hierarchy Dispatch (Admin)</span>
+                  <Network className="size-3.5 text-primary shrink-0" />
+                  <span className="truncate sm:hidden">Hierarchy (Admin)</span>
+                  <span className="truncate hidden sm:inline">System Hierarchy Dispatch (Admin)</span>
                 </button>
               </div>
             )}
@@ -460,9 +461,9 @@ function SettingsPage() {
             ) : (
               <>
                 <div className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-2xs">
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <Bell className="size-4 text-primary shrink-0" />
                         <h2 className="text-sm font-semibold text-foreground">Hierarchy Email Notifications</h2>
                         <Badge variant={formState.enabled ? "default" : "secondary"} className="text-[10px] h-4 font-normal">
@@ -471,7 +472,9 @@ function SettingsPage() {
                       </div>
                       <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5">Dispatch emails to hierarchy recipients on record changes.</p>
                     </div>
-                    <Switch id="master-toggle" checked={Boolean(formState.enabled)} onCheckedChange={handleToggleMaster} />
+                    <div className="self-end sm:self-auto shrink-0">
+                      <Switch id="master-toggle" checked={Boolean(formState.enabled)} onCheckedChange={handleToggleMaster} />
+                    </div>
                   </div>
                 </div>
 

@@ -251,7 +251,7 @@ export function UserNotificationSettingsPanel({
     <div className="space-y-4">
       {/* Unsaved Changes Banner */}
       {hasChanges && (
-        <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-400">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-400">
           <div className="flex items-center gap-2 min-w-0">
             <AlertCircle className="size-4 shrink-0" />
             <span className="leading-relaxed">
@@ -262,7 +262,7 @@ export function UserNotificationSettingsPanel({
             size="sm"
             onClick={() => saveMutation.mutate(formState)}
             disabled={saveMutation.isPending}
-            className="h-8 text-[11px] px-3 shrink-0"
+            className="h-8 text-[11px] px-3 shrink-0 w-full sm:w-auto"
           >
             {saveMutation.isPending ? (
               <Loader2 className="size-3.5 animate-spin mr-1" />
@@ -371,7 +371,7 @@ export function UserNotificationSettingsPanel({
 
       {/* Delivery Timing & Mode */}
       <div className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-2xs space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h4 className="text-xs font-semibold text-foreground flex items-center gap-2">
               <Clock className="size-4 text-primary" />
@@ -381,7 +381,7 @@ export function UserNotificationSettingsPanel({
               Choose whether you receive alerts immediately or batched as a digest.
             </p>
           </div>
-          <Badge variant="outline" className="text-[10px] font-normal">
+          <Badge variant="outline" className="text-[10px] font-normal w-fit shrink-0">
             {normalizeDeliveryMode(formState.deliveryMode) === "instant"
               ? "Zero Delay"
               : normalizeDeliveryMode(formState.deliveryMode) === "scheduled"
@@ -524,7 +524,7 @@ export function UserNotificationSettingsPanel({
                   setFormState((prev) => ({ ...prev, scheduledTime: e.target.value }));
                   setHasChanges(true);
                 }}
-                className="w-32 h-8 text-xs bg-background"
+                className="w-full sm:w-32 h-8 text-xs bg-background"
               />
             </div>
             <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-blue-500/20">
@@ -578,7 +578,7 @@ export function UserNotificationSettingsPanel({
                   setHasChanges(true);
                 }}
               >
-                <SelectTrigger id="user-interval-select" className="w-48 h-8 text-xs bg-background">
+                <SelectTrigger id="user-interval-select" className="w-full sm:w-48 h-8 text-xs bg-background">
                   <SelectValue placeholder="Select interval..." />
                 </SelectTrigger>
                 <SelectContent className="text-xs">
@@ -598,7 +598,7 @@ export function UserNotificationSettingsPanel({
 
       {/* Event Subscriptions */}
       <div className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-2xs space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h4 className="text-xs font-semibold text-foreground flex items-center gap-2">
               <ShieldCheck className="size-4 text-primary" />
@@ -611,7 +611,7 @@ export function UserNotificationSettingsPanel({
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5 cursor-pointer">
+              <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5 cursor-pointer w-full sm:w-auto">
                 <SlidersHorizontal className="size-3 text-muted-foreground" />
                 <span>Presets</span>
               </Button>

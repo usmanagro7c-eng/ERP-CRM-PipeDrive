@@ -67,7 +67,7 @@ export function RecordSalesOrdersTab({ dealId, customerName, onNewSalesOrder }: 
                   </div>
                   <div className="text-[11px] text-muted-foreground mt-0.5">
                     <span>{o.currency || "PKR"} {Number(o.grand_total || 0).toLocaleString("en-PK", { minimumFractionDigits: 2 })}</span>
-                    {o.transaction_date && <span className="ml-2">· {o.transaction_date}</span>}
+                    {o.transaction_date && <span className="ml-2">Â· {o.transaction_date}</span>}
                   </div>
                 </div>
               </div>

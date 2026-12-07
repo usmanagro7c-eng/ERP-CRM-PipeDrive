@@ -74,6 +74,7 @@ import { RecordActivityFeed } from "@/components/record-view/record-activity-fee
 import { DealDataTab, type ProductRow } from "@/components/deals/deal-data-tab";
 import { DealStageStepper } from "@/components/deals/deal-stage-stepper";
 import { RecordQuotationsTab } from "@/components/record-view/record-quotations-tab";
+import { RecordSalesOrdersTab } from "@/components/record-view/record-sales-orders-tab";
 import { triggerConfetti } from "@/lib/confetti";
 import * as api from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -92,7 +93,8 @@ type TabKey =
   | "tasks"
   | "notes"
   | "attachments"
-  | "quotations";
+  | "quotations"
+  | "sales-orders";
 
 const SALUTATIONS = ["Mr", "Ms", "Mx", "Dr", "Mrs", "Madam", "Miss", "Master", "Prof"];
 const EMPLOYEE_RANGES = ["1-10", "11-50", "51-200", "201-500", "501-1000", "1000+"];
@@ -582,6 +584,7 @@ function DealDetailPage() {
     { key: "notes", label: "Notes", icon: StickyNote },
     { key: "attachments", label: "Attachments", icon: Paperclip },
     { key: "quotations", label: "Quotations", icon: FileSpreadsheet },
+    { key: "sales-orders", label: "Sales Orders", icon: ShoppingCart },
   ];
 
   return (
@@ -954,6 +957,22 @@ function DealDetailPage() {
                   customerName={sidebarValues.organization}
                   onNewQuotation={() => setQuotationModalOpen(true)}
                   onConvertToSalesOrder={(q) => handleConvertToSalesOrder(q)}
+                />
+              )}
+
+              {activeTab === "sales-orders" && (
+                <RecordSalesOrdersTab
+                  dealId={dealId}
+                  customerName={sidebarValues.organization}
+                  onNewSalesOrder={() => {
+                    setSalesOrderInitialValues({
+                      customer: sidebarValues.organization || undefined,
+                      deal_id: dealId,
+                      currency: dealCurrency,
+                      items: dealQuotationItems.length > 0 ? dealQuotationItems : undefined,
+                    });
+                    setSalesOrderModalOpen(true);
+                  }}
                 />
               )}
             </div>

@@ -15,7 +15,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 
-import { Page } from "@/components/page-header";
+import { Page, PageHeader } from "@/components/page-header";
 import { OrgFormModal } from "@/components/organizations/org-form-modal";
 import { ColumnChooser } from "@/components/organizations/column-chooser";
 import { OrgTable, type SortState } from "@/components/organizations/org-table";
@@ -284,32 +284,54 @@ function OrganizationsPage() {
 
   return (
     <Page>
-      <div className="shrink-0 border-b border-border/70 bg-card/40 px-3 py-3 sm:px-6 sm:py-4 backdrop-blur-sm">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-foreground">Organizations</h1>
-              <span className="text-xs font-medium text-muted-foreground tabular-nums">{total}</span>
+      <PageHeader
+        title="Organizations"
+        badge={
+          <span className="text-xs font-medium text-muted-foreground tabular-nums">
+            {total}
+          </span>
+        }
+        actions={
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="hidden sm:flex items-center rounded-md border border-border/70 bg-muted/30 p-0.5">
+              {viewOptions.map((opt) => {
+                const Icon = opt.icon;
+                const active = activeView === opt.mode;
+                return (
+                  <Button
+                    key={opt.mode}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => handleViewChange(opt.mode)}
+                    className={cn(
+                      "h-7 px-2.5 text-xs gap-1.5 rounded-sm",
+                      active ? "bg-background shadow-xs text-foreground" : "text-muted-foreground hover:text-foreground",
+                    )}
+                    aria-pressed={active}
+                  >
+                    <Icon className="size-3.5" />
+                    <span>{opt.mode === "kanban" ? "Kanban" : opt.mode === "table" ? "Table" : "Cards"}</span>
+                  </Button>
+                );
+              })}
             </div>
-            <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5">Manage companies, industries, and territories.</p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
+
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="h-9 sm:h-8 w-9 sm:w-auto px-0 sm:px-3 gap-1.5 text-xs font-medium bg-background/70 border-border/70">
-                  <CurrentIcon className="size-4 sm:size-3.5 text-muted-foreground shrink-0" />
-                  <span className="hidden sm:inline max-w-[100px] truncate">{currentViewObj.label}</span>
-                  <ChevronDown className="hidden sm:block size-3 text-muted-foreground shrink-0" />
+                <Button variant="outline" size="icon" className="sm:hidden h-9 w-9" aria-label="Change view">
+                  <CurrentIcon className="size-4" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48 text-xs">
-                <DropdownMenuLabel>View</DropdownMenuLabel>
-                <DropdownMenuSeparator />
+              <DropdownMenuContent align="end" className="w-40 text-xs">
                 {viewOptions.map((opt) => {
                   const Icon = opt.icon;
                   const isSelected = activeView === opt.mode;
                   return (
-                    <DropdownMenuItem key={opt.mode} onClick={() => handleViewChange(opt.mode)} className="flex items-center justify-between cursor-pointer">
+                    <DropdownMenuItem
+                      key={opt.mode}
+                      onClick={() => handleViewChange(opt.mode)}
+                      className="flex items-center justify-between cursor-pointer"
+                    >
                       <div className="flex items-center gap-2">
                         <Icon className="size-4 text-muted-foreground" />
                         <span>{opt.label}</span>
@@ -320,25 +342,32 @@ function OrganizationsPage() {
                 })}
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button size="sm" onClick={handleOpenCreateModal} disabled={!meta} className="h-9 sm:h-8 px-3 sm:px-3.5 gap-1.5 text-xs font-semibold">
+
+            <Button
+              size="sm"
+              onClick={handleOpenCreateModal}
+              disabled={!meta}
+              className="h-9 sm:h-8 px-3 sm:px-3.5 gap-1.5 text-xs font-semibold"
+              aria-label="Create organization"
+            >
               <Plus className="size-3.5" />
-              <span className="hidden sm:inline">New Organization</span>
-              <span className="sm:hidden">New</span>
+              <span>New</span>
             </Button>
           </div>
-        </div>
+        }
+        filters={
+          <div className="flex items-center gap-2 w-full">
+            <form onSubmit={submitSearch} className="relative flex-1 min-w-0 sm:max-w-[260px]">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder="Search organizations..."
+                aria-label="Search organizations"
+                className="h-9 sm:h-8 pl-8 pr-3 text-sm sm:text-xs bg-background/70 border-border/70 w-full"
+              />
+            </form>
 
-        <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-2">
-          <form onSubmit={submitSearch} className="relative w-full sm:max-w-[280px]">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              placeholder="Search organizations..."
-              className="h-9 sm:h-8 pl-8 text-sm sm:text-xs bg-background/70 border-border/70"
-            />
-          </form>
-          <div className="flex items-center gap-1 ml-auto">
             <Button
               variant="ghost"
               size="icon"
@@ -347,12 +376,13 @@ function OrganizationsPage() {
                 void listQuery.refetch();
                 void countQuery.refetch();
               }}
-              className="size-9 sm:size-8 text-muted-foreground"
+              className="h-9 w-9 sm:h-8 sm:w-8 shrink-0 text-muted-foreground"
               title="Refresh"
               aria-label="Refresh organizations"
             >
               <RefreshCw className="size-4 sm:size-3.5" />
             </Button>
+
             {activeView === "table" && meta && (
               <ColumnChooser
                 meta={meta}
@@ -364,14 +394,13 @@ function OrganizationsPage() {
               />
             )}
           </div>
-        </div>
-      </div>
-
+        }
+      />
       {/* Main Content Area */}
       <div
         className={cn(
           "flex-1 min-h-0 flex flex-col",
-          activeView === "kanban" ? "overflow-hidden p-3 sm:p-6 pb-2" : "overflow-auto p-3 sm:p-6",
+          activeView === "kanban" ? "overflow-auto sm:overflow-hidden p-3 sm:p-6 pb-2" : "overflow-auto p-3 sm:p-6",
         )}
       >
         {/* Error Alert */}

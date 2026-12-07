@@ -230,7 +230,7 @@ export function OrgKanban({
   };
 
   return (
-    <div className="flex flex-1 min-h-0 h-full flex-col space-y-3">
+    <div className="flex flex-1 min-h-[70dvh] sm:min-h-0 sm:h-full flex-col space-y-3">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 rounded-xl border border-border/70 bg-card/70 p-3 shadow-2xs shrink-0">
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider shrink-0">Group by</span>

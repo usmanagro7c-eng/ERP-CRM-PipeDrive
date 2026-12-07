@@ -416,9 +416,19 @@ function ContactDetailPage() {
               </div>
               <div className="min-w-0">
                 <h2 className="font-bold text-base text-foreground truncate">{contactName}</h2>
-                {sidebarValues.designation && (
+                {(sidebarValues.designation || sidebarValues.organization) && (
                   <p className="text-xs text-muted-foreground truncate">
                     {sidebarValues.designation}
+                    {sidebarValues.designation && sidebarValues.organization ? " · " : ""}
+                    {sidebarValues.organization && (
+                      <Link
+                        to="/organizations/$orgId"
+                        params={{ orgId: sidebarValues.organization }}
+                        className="hover:text-primary hover:underline"
+                      >
+                        {sidebarValues.organization}
+                      </Link>
+                    )}
                   </p>
                 )}
               </div>
@@ -582,15 +592,27 @@ function ContactDetailPage() {
               {/* Organization */}
               <div className="grid grid-cols-[100px_1fr] items-center gap-1 text-xs py-0.5">
                 <span className="text-muted-foreground truncate">Organization</span>
-                <Input
-                  value={sidebarValues.organization}
-                  onChange={(e) =>
-                    setSidebarValues((p) => ({ ...p, organization: e.target.value }))
-                  }
-                  onBlur={(e) => void handleFieldSave("company_name", e.target.value)}
-                  placeholder="Add Organization..."
-                  className="h-6 w-full border-0 bg-transparent px-1 py-0 text-xs text-foreground placeholder:text-muted-foreground/60 hover:bg-muted/40 focus:ring-1 focus:ring-ring focus:bg-background rounded shadow-none"
-                />
+                <div className="flex items-center min-w-0 gap-1">
+                  <Input
+                    value={sidebarValues.organization}
+                    onChange={(e) =>
+                      setSidebarValues((p) => ({ ...p, organization: e.target.value }))
+                    }
+                    onBlur={(e) => void handleFieldSave("company_name", e.target.value)}
+                    placeholder="Add Organization..."
+                    className="h-6 w-full border-0 bg-transparent px-1 py-0 text-xs text-foreground placeholder:text-muted-foreground/60 hover:bg-muted/40 focus:ring-1 focus:ring-ring focus:bg-background rounded shadow-none"
+                  />
+                  {sidebarValues.organization.trim() && (
+                    <Link
+                      to="/organizations/$orgId"
+                      params={{ orgId: sidebarValues.organization.trim() }}
+                      className="p-0.5 text-muted-foreground hover:text-primary shrink-0"
+                      title="Open organization"
+                    >
+                      <ExternalLink className="size-3" />
+                    </Link>
+                  )}
+                </div>
               </div>
 
               {/* Designation */}

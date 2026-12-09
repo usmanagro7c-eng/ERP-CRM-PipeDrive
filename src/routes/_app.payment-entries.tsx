@@ -22,6 +22,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PaymentEntryFormModal } from "@/components/erp/payment-entry-form-modal";
 import { ErpEmptyState, ErpLoadingState, ErpStatusBadge } from "@/components/erp/erp-list-helpers";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -52,6 +53,7 @@ import {
   useDeletePaymentEntry,
   useSubmitPaymentEntry,
 } from "@/hooks/use-erp-modules";
+import { companiesListOptions } from "@/hooks/use-sales-orders";
 import type { PaymentEntryRecord } from "@/lib/erp-modules-api";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import type { FrappeFilterTuple } from "@/lib/api";
@@ -69,6 +71,7 @@ interface PaymentEntrySearch extends RecordFilterState {
   q?: string | undefined;
   status?: string | undefined;
   paymentType?: string | undefined;
+  company?: string | undefined;
 }
 
 export const Route = createFileRoute("/_app/payment-entries")({
@@ -84,6 +87,9 @@ export const Route = createFileRoute("/_app/payment-entries")({
     if (typeof search["paymentType"] === "string" && search["paymentType"].trim()) {
       s.paymentType = search["paymentType"].trim();
     }
+    if (typeof search["company"] === "string" && search["company"].trim()) {
+      s.company = search["company"].trim();
+    }
     return s;
   },
   component: PaymentEntriesPage,
@@ -95,11 +101,13 @@ function PaymentEntriesPage() {
   const q = search.q ?? "";
   const statusFilter = search.status ?? "all";
   const paymentTypeFilter = search.paymentType ?? "all";
+  const companyFilter = search.company ?? "all";
 
   const [searchInput, setSearchInput] = useState(q);
   const debouncedSearch = useDebouncedValue(searchInput, 250);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<PaymentEntryRecord | null>(null);
+  const [summaryEntry, setSummaryEntry] = useState<PaymentEntryRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PaymentEntryRecord | null>(null);
 
   const filterState: RecordFilterState = useMemo(
@@ -128,6 +136,9 @@ function PaymentEntriesPage() {
   const filters: FrappeFilterTuple[] = useMemo(() => {
     const built = buildRecordFrappeFilters(filterState, { priceField: "paid_amount" });
     const list: FrappeFilterTuple[] = [...built.filters];
+    if (companyFilter !== "all") {
+      list.push(["company", "=", companyFilter]);
+    }
     if (statusFilter !== "all") {
       const isDocStatus = ["Draft", "Submitted", "Cancelled"].includes(statusFilter);
       if (isDocStatus) {
@@ -141,7 +152,9 @@ function PaymentEntriesPage() {
       list.push(["payment_type", "=", paymentTypeFilter]);
     }
     return list;
-  }, [filterState, statusFilter, paymentTypeFilter]);
+  }, [filterState, companyFilter, statusFilter, paymentTypeFilter]);
+
+  const { data: companies = [] } = useQuery(companiesListOptions());
 
   const {
     data: rows = [],
@@ -196,6 +209,14 @@ function PaymentEntriesPage() {
         onRemove: () => void navigate({ search: (prev) => ({ ...prev, paymentType: undefined }) }),
       });
     }
+    if (companyFilter !== "all") {
+      chips.push({
+        id: "company",
+        label: "Company",
+        value: companyFilter,
+        onRemove: () => void navigate({ search: (prev) => ({ ...prev, company: undefined }) }),
+      });
+    }
     chips.push(
       ...buildRecordFilterChips(filterState, {
         onUpdate: handleAdvancedFilterChange,
@@ -203,11 +224,36 @@ function PaymentEntriesPage() {
       }),
     );
     return chips;
-  }, [q, statusFilter, paymentTypeFilter, filterState, navigate, handleAdvancedFilterChange]);
+  }, [
+    q,
+    statusFilter,
+    paymentTypeFilter,
+    companyFilter,
+    filterState,
+    navigate,
+    handleAdvancedFilterChange,
+  ]);
 
   function openCreate() {
     setEditing(null);
     setModalOpen(true);
+  }
+
+  function handlePaymentEntrySaved(entry: PaymentEntryRecord) {
+    setModalOpen(false);
+    setSummaryEntry(entry);
+  }
+
+  function handleSummarySubmit() {
+    if (!summaryEntry || submitMutation.isPending || summaryEntry.docstatus !== 0) return;
+    void submitMutation
+      .mutateAsync(summaryEntry.name)
+      .then(() => {
+        setSummaryEntry((current) =>
+          current ? { ...current, docstatus: 1, status: "Submitted" } : current,
+        );
+      })
+      .catch(() => undefined);
   }
 
   function handleSearchSubmit(e: React.FormEvent) {
@@ -312,6 +358,34 @@ function PaymentEntriesPage() {
               </SelectContent>
             </Select>
 
+            {companies.length > 1 && (
+              <Select
+                value={companyFilter}
+                onValueChange={(val) =>
+                  void navigate({
+                    search: (prev) => ({ ...prev, company: val === "all" ? undefined : val }),
+                  })
+                }
+              >
+                <SelectTrigger
+                  aria-label="Filter by company"
+                  className="h-9 sm:h-8 text-xs px-2.5 bg-background/70 border-border/70 min-w-0 flex-1 sm:flex-none sm:w-[180px]"
+                >
+                  <SelectValue placeholder="Company" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all" className="text-xs">
+                    All companies
+                  </SelectItem>
+                  {companies.map((company) => (
+                    <SelectItem key={company.name} value={company.name} className="text-xs">
+                      {company.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+
             <AdvancedFiltersPopover
               value={filterState}
               onChange={handleAdvancedFilterChange}
@@ -344,6 +418,7 @@ function PaymentEntriesPage() {
                 q: undefined,
                 status: undefined,
                 paymentType: undefined,
+                company: undefined,
               }),
             });
           }}
@@ -504,7 +579,87 @@ function PaymentEntriesPage() {
         )}
       </div>
 
-      <PaymentEntryFormModal open={modalOpen} onOpenChange={setModalOpen} paymentEntry={editing} />
+      <PaymentEntryFormModal
+        open={modalOpen}
+        onOpenChange={setModalOpen}
+        onSaved={handlePaymentEntrySaved}
+        paymentEntry={editing}
+      />
+
+      <Dialog
+        open={summaryEntry !== null}
+        onOpenChange={(open) => {
+          if (!open) setSummaryEntry(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <div className="space-y-1">
+            <DialogTitle>Payment Entry saved</DialogTitle>
+            <p className="text-sm text-muted-foreground">Review the details before submitting.</p>
+          </div>
+          {summaryEntry && (
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-md border p-3 text-sm">
+              <div className="min-w-0">
+                <dt className="text-xs text-muted-foreground">Payment Entry</dt>
+                <dd className="truncate font-medium">{summaryEntry.name}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-xs text-muted-foreground">Status</dt>
+                <dd className="font-medium">
+                  {summaryEntry.workflow_state || summaryEntry.status || "Draft"}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-xs text-muted-foreground">Company</dt>
+                <dd className="truncate font-medium">{summaryEntry.company}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-xs text-muted-foreground">Customer</dt>
+                <dd className="truncate font-medium">
+                  {summaryEntry.party_name || summaryEntry.party || "—"}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-xs text-muted-foreground">Amount</dt>
+                <dd className="font-medium tabular-nums">
+                  {Number(summaryEntry.paid_amount || 0).toLocaleString()}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-xs text-muted-foreground">Mode of Payment</dt>
+                <dd className="truncate font-medium">{summaryEntry.mode_of_payment || "—"}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-xs text-muted-foreground">Reference No.</dt>
+                <dd className="truncate font-medium">{summaryEntry.reference_no || "—"}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-xs text-muted-foreground">Posting Date</dt>
+                <dd className="font-medium">{summaryEntry.posting_date || "—"}</dd>
+              </div>
+            </dl>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="outline"
+              disabled={!summaryEntry}
+              onClick={() => {
+                if (!summaryEntry) return;
+                setEditing(summaryEntry);
+                setSummaryEntry(null);
+                setModalOpen(true);
+              }}
+            >
+              Edit
+            </Button>
+            {summaryEntry?.docstatus === 0 && (
+              <Button onClick={handleSummarySubmit} disabled={submitMutation.isPending}>
+                {submitMutation.isPending ? "Submitting..." : "Submit"}
+              </Button>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDialog
         open={deleteTarget !== null}

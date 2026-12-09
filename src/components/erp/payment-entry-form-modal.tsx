@@ -46,6 +46,7 @@ interface PaymentEntryInitialValues {
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onSaved?: (entry: PaymentEntryRecord) => void;
   paymentEntry?: PaymentEntryRecord | PaymentListRecord | null;
   paymentDoctype?: PaymentDoctype;
   initialValues?: PaymentEntryInitialValues | null;
@@ -100,7 +101,14 @@ function valuesFromRecord(
   };
 }
 
-export function PaymentEntryFormModal({ open, onOpenChange, paymentEntry, paymentDoctype, initialValues }: Props) {
+export function PaymentEntryFormModal({
+  open,
+  onOpenChange,
+  onSaved,
+  paymentEntry,
+  paymentDoctype,
+  initialValues,
+}: Props) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [options, setOptions] = useState<erpApi.PaymentOptions | null>(null);
   const [values, setValues] = useState<PaymentFormValues>(erpApi.emptyPaymentForm());
@@ -539,6 +547,9 @@ export function PaymentEntryFormModal({ open, onOpenChange, paymentEntry, paymen
       );
       if (workflowActive && saved.docstatus !== 2) await refreshTransitions(target, saved.name);
       else setTransitions([]);
+      if (!submit && !workflowAction && !submitError && target === "Payment Entry") {
+        onSaved?.(saved as PaymentEntryRecord);
+      }
     } catch (cause) {
       setError(errText(cause));
     } finally {

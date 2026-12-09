@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, Maximize2, Minimize2, Paperclip, X } from "lucide-react";
+import { ChevronsUpDown, Loader2, Maximize2, Minimize2, Paperclip, X } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 
@@ -8,6 +8,15 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -34,6 +43,7 @@ import {
   paymentAttachmentsOptions,
   paymentOptionsQueryOptions,
   paymentWorkflowTransitionsOptions,
+  thirdPartyBankAccountsOptions,
   useApplyPaymentWorkflow,
   useSavePaymentDocument,
   useSubmitPaymentDocument,
@@ -117,6 +127,8 @@ export function PaymentEntryFormModal({
   const [accountMatch, setAccountMatch] = useState<BankAccountMatch | null>(null);
   const [accountChecking, setAccountChecking] = useState(false);
   const [accountError, setAccountError] = useState("");
+  const [accountPickerOpen, setAccountPickerOpen] = useState(false);
+  const [accountSearch, setAccountSearch] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -157,6 +169,40 @@ export function PaymentEntryFormModal({
     ...companyBankAccountsOptions(values.company),
     enabled: open && destination === "company" && Boolean(values.company),
   });
+  const thirdPartyAccountsQuery = useQuery({
+    ...thirdPartyBankAccountsOptions(),
+    enabled: open && destination === "third-party",
+  });
+  const accountOptions = useMemo(() => {
+    const accounts =
+      destination === "company"
+        ? (companyAccountsQuery.data ?? [])
+        : destination === "third-party"
+          ? (thirdPartyAccountsQuery.data ?? [])
+          : [];
+    return accountMatch && !accounts.some((account) => account.name === accountMatch.name)
+      ? [accountMatch, ...accounts]
+      : accounts;
+  }, [
+    accountMatch,
+    companyAccountsQuery.data,
+    destination,
+    thirdPartyAccountsQuery.data,
+  ]);
+  const filteredAccountOptions = useMemo(() => {
+    const query = accountSearch.trim().toLowerCase();
+    if (!query) return accountOptions;
+    return accountOptions.filter((account) =>
+      [
+        account.bank_account_no,
+        account.iban,
+        account.account_name,
+        account.name,
+        account.company,
+        account.party,
+      ].some((value) => String(value ?? "").toLowerCase().includes(query)),
+    );
+  }, [accountOptions, accountSearch]);
 
   const modeChoices = useMemo(() => {
     const available = (options?.modesOfPayment ?? [])
@@ -308,6 +354,8 @@ export function PaymentEntryFormModal({
     setValues((c) => ({ ...c, destination: value, accountNo: "" }));
     setAccountMatch(null);
     setAccountError("");
+    setAccountPickerOpen(false);
+    setAccountSearch("");
     setError("");
     setMessage("");
   }
@@ -316,14 +364,18 @@ export function PaymentEntryFormModal({
     setValues((c) => ({ ...c, company, modeOfPayment: "", accountNo: "" }));
     setAccountMatch(null);
     setAccountError("");
+    setAccountSearch("");
   }
 
-  function selectCompanyAccount(accountName: string) {
-    const match = (companyAccountsQuery.data ?? []).find((a) => a.name === accountName) ?? null;
+  function selectBankAccount(accountName: string) {
+    if (!destination) return;
+    const match = accountOptions.find((account) => account.name === accountName) ?? null;
     setAccountMatch(match);
-    setAccountError("");
-    setField("accountNo", match?.bank_account_no || match?.iban || "");
-    if (match?.party_type === "Customer" && match.party) {
+    setAccountError(erpApi.paymentBankAccountProblem(match, destination, values.company));
+    setField("accountNo", accountNumberOf(match) || match?.name || "");
+    setAccountPickerOpen(false);
+    setAccountSearch("");
+    if (destination === "company" && match?.party_type === "Customer" && match.party) {
       const c = options?.customers.find((x) => x.name === match.party);
       setValues((cur) => ({
         ...cur,
@@ -771,46 +823,87 @@ export function PaymentEntryFormModal({
                               ? "Company Account Number *"
                               : "Paid Into Account Number *"}
                           </Label>
-                          {destination === "company" ? (
-                            <Select
-                              value={accountMatch?.name ?? ""}
-                              onValueChange={selectCompanyAccount}
-                              disabled={
-                                isReadOnly || companyAccountsQuery.isLoading || !values.company
-                              }
-                            >
-                              <SelectTrigger>
-                                <SelectValue
-                                  placeholder={
-                                    companyAccountsQuery.isLoading
+                          <Popover
+                            open={accountPickerOpen}
+                            onOpenChange={setAccountPickerOpen}
+                          >
+                            <PopoverTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                role="combobox"
+                                aria-expanded={accountPickerOpen}
+                                disabled={
+                                  isReadOnly ||
+                                  !destination ||
+                                  (destination === "company" && !values.company)
+                                }
+                                className="w-full justify-between font-normal"
+                              >
+                                <span className="truncate">
+                                  {accountMatch
+                                    ? [accountNumberOf(accountMatch), accountMatch.account_name]
+                                        .filter(Boolean)
+                                        .join(" - ") || accountMatch.name
+                                    : (companyAccountsQuery.isLoading ||
+                                          thirdPartyAccountsQuery.isLoading) &&
+                                        destination === "third-party"
                                       ? "Loading accounts..."
-                                      : "Select company account"
-                                  }
+                                      : "Select account number"}
+                                </span>
+                                <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
+                              </Button>
+                            </PopoverTrigger>
+                            <PopoverContent
+                              className="w-[--radix-popover-trigger-width] p-0"
+                              align="start"
+                            >
+                              <Command>
+                                <CommandInput
+                                  placeholder="Search account number..."
+                                  value={accountSearch}
+                                  onValueChange={setAccountSearch}
+                                  className="h-9 text-sm"
                                 />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {(companyAccountsQuery.data ?? []).map((a) => (
-                                  <SelectItem key={a.name} value={a.name}>
-                                    {[a.bank_account_no || a.iban, a.account_name]
-                                      .filter(Boolean)
-                                      .join(" - ") || a.name}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          ) : (
-                            <Input
-                              value={values.accountNo}
-                              disabled={isReadOnly}
-                              placeholder="Enter account number"
-                              onChange={(e) => {
-                                setField("accountNo", e.target.value);
-                                setAccountMatch(null);
-                                setAccountError("");
-                              }}
-                              onBlur={() => void checkAccount()}
-                            />
-                          )}
+                                <CommandList>
+                                  <CommandEmpty>
+                                    {companyAccountsQuery.isLoading ||
+                                    thirdPartyAccountsQuery.isLoading
+                                      ? "Loading accounts..."
+                                      : "No matching accounts."}
+                                  </CommandEmpty>
+                                  <CommandGroup>
+                                    {filteredAccountOptions.map((account) => (
+                                      <CommandItem
+                                        key={account.name}
+                                        value={[
+                                          account.bank_account_no,
+                                          account.iban,
+                                          account.account_name,
+                                          account.name,
+                                          account.company,
+                                          account.party,
+                                        ]
+                                          .filter(Boolean)
+                                          .join(" ")}
+                                        onSelect={() => selectBankAccount(account.name)}
+                                      >
+                                        <span className="truncate">
+                                          {account.bank_account_no || account.iban || account.name}
+                                        </span>
+                                        <span className="ml-auto truncate text-xs text-muted-foreground">
+                                          {account.account_name ||
+                                            account.company ||
+                                            account.party ||
+                                            ""}
+                                        </span>
+                                      </CommandItem>
+                                    ))}
+                                  </CommandGroup>
+                                </CommandList>
+                              </Command>
+                            </PopoverContent>
+                          </Popover>
                           {accountChecking ? (
                             <p className="text-xs text-muted-foreground">
                               Checking account number...

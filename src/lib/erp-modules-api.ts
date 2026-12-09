@@ -1212,6 +1212,17 @@ export async function getCompanyBankAccounts(company: string): Promise<BankAccou
   }
 }
 
+export async function getThirdPartyBankAccounts(): Promise<BankAccountMatch[]> {
+  try {
+    return await getAllResourcePages<BankAccountMatch>("Bank Account", bankAccountFields(), [
+      ["is_company_account", "=", 0],
+      ["disabled", "=", 0],
+    ]);
+  } catch {
+    return [];
+  }
+}
+
 export async function listPaymentEntries(
   search = "",
   filters: FrappeFilterTuple[] = [],

@@ -272,6 +272,14 @@ export function companyBankAccountsOptions(company: string) {
   });
 }
 
+export function thirdPartyBankAccountsOptions() {
+  return queryOptions({
+    queryKey: [PAYMENT_ENTRY_ROOT, "third-party-bank-accounts"],
+    queryFn: () => erpApi.getThirdPartyBankAccounts(),
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
 export function useSavePaymentDocument() {
   const qc = useQueryClient();
   return useMutation({

@@ -2,9 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { ensureCloudflareEnv } from "@/lib/cloudflare-bindings";
 import {
-  frappeApiKey,
-  frappeApiSecret,
-  frappeBaseUrl,
+  erpnextBaseUrl,
   getSession,
   isDedicatedSystemUser,
   isSystemUserRoles,
@@ -31,8 +29,8 @@ export const Route = createFileRoute("/api/auth/me")({
         let isDedicatedSystem = Boolean(session.isDedicatedSystem);
         let updated = false;
 
-        // If roles are missing or isSystemUser is false, check live user record from Frappe
-        // so that existing active sessions are seamlessly refreshed without requiring relogin.
+        // If roles are missing or isSystemUser is false, refresh from ERP using the user's own session.
+        // Never use global integration keys here (would bypass per-user permission model).
         if (!isSystemUser || roles.length === 0) {
           if (session.u.toLowerCase() === "administrator") {
             if (!roles.includes("Administrator")) roles.push("Administrator");
@@ -40,17 +38,14 @@ export const Route = createFileRoute("/api/auth/me")({
             isDedicatedSystem = false;
             updated = true;
           } else {
-            const apiKey = frappeApiKey();
-            const apiSecret = frappeApiSecret();
-            const base = frappeBaseUrl();
-            if (apiKey && apiSecret && base) {
+            const base = erpnextBaseUrl();
+            if (base && session.erpSid) {
               try {
-                const authHeader = `token ${apiKey}:${apiSecret}`;
                 const res = await fetch(
                   `${base}/api/resource/User/${encodeURIComponent(session.u)}`,
                   {
                     headers: {
-                      Authorization: authHeader,
+                      Cookie: `sid=${session.erpSid}`,
                       Accept: "application/json",
                     },
                     signal: AbortSignal.timeout(5000),
@@ -91,6 +86,8 @@ export const Route = createFileRoute("/api/auth/me")({
                   roles,
                   isSystemUser,
                   isDedicatedSystem,
+                  ...(session.erpSid ? { erpSid: session.erpSid } : {}),
+                  ...(session.crmSid ? { crmSid: session.crmSid } : {}),
                   exp: session.exp ?? Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
                 },
                 secret,

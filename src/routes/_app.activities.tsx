@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Columns3,
+  LayoutGrid,
+  LayoutList,
   Plus,
   RefreshCw,
   Search,
@@ -10,9 +16,19 @@ import {
 } from "lucide-react";
 
 import { ActivityFormModal } from "@/components/activities/activity-form-modal";
+import { ActivityGrid } from "@/components/activities/activity-grid";
+import { ActivityKanban } from "@/components/activities/activity-kanban";
 import { ActivityTable, type SortState } from "@/components/activities/activity-table";
+import { Page, PageHeader } from "@/components/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { FilterChipsBar, type FilterChip } from "@/components/ui/filter-chips-bar";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -28,7 +44,10 @@ import {
   errorMessage,
 } from "@/hooks/use-activities";
 import { useCrmUsers } from "@/hooks/use-dashboard";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/utils";
+
+type TaskView = "table" | "kanban" | "grid";
 
 interface ActivitySearch {
   q?: string | undefined;
@@ -38,6 +57,7 @@ interface ActivitySearch {
   priority?: string | undefined;
   status?: string | undefined;
   assigned_to?: string | undefined;
+  view?: TaskView | undefined;
 }
 
 export const Route = createFileRoute("/_app/activities")({
@@ -53,6 +73,8 @@ export const Route = createFileRoute("/_app/activities")({
     if (typeof raw["priority"] === "string") search.priority = raw["priority"];
     if (typeof raw["status"] === "string") search.status = raw["status"];
     if (typeof raw["assigned_to"] === "string") search.assigned_to = raw["assigned_to"];
+    if (raw["view"] === "table" || raw["view"] === "kanban" || raw["view"] === "grid")
+      search.view = raw["view"];
     return search;
   },
   component: ActivitiesPage,
@@ -73,10 +95,20 @@ function ActivitiesPage() {
   const [searchTitle, setSearchTitle] = useState(search.q ?? "");
   const [pageSize, setPageSize] = useState<number>(20);
   const [dueFilter, setDueFilter] = useState<"all" | "overdue" | "today" | "upcoming">("all");
+  const [groupBy, setGroupBy] = useState("status");
+  const activeView: TaskView = search.view ?? "table";
+  const debouncedSearch = useDebouncedValue(searchTitle, 350);
 
   useEffect(() => {
     setSearchTitle(search.q ?? "");
   }, [search.q]);
+
+  useEffect(() => {
+    const next = debouncedSearch.trim() || undefined;
+    if (next !== search.q) {
+      void navigate({ search: (prev) => ({ ...prev, q: next, page: undefined }) });
+    }
+  }, [debouncedSearch, search.q, navigate]);
 
   const metaQuery = useQuery(activityMetaOptions());
   const meta = metaQuery.data;
@@ -96,6 +128,32 @@ function ActivitiesPage() {
       dueFilter !== "all",
   );
 
+  const activeChips: FilterChip[] = [];
+  if (q) {
+    activeChips.push({ id: "q", label: "Search", value: q, onRemove: () => {
+      setSearchTitle("");
+      void navigate({ search: (prev) => ({ ...prev, q: undefined, page: undefined }) });
+    } });
+  }
+  if (search.priority && search.priority !== "all") {
+    activeChips.push({ id: "priority", label: "Priority", value: search.priority, onRemove: () => handleFilterChange("priority", "all") });
+  }
+  if (search.status && search.status !== "all") {
+    activeChips.push({ id: "status", label: "Status", value: search.status, onRemove: () => handleFilterChange("status", "all") });
+  }
+  if (search.assigned_to && search.assigned_to !== "all") {
+    activeChips.push({
+      id: "assignee",
+      label: "Assignee",
+      value: users.find((user) => user.name === search.assigned_to)?.full_name || search.assigned_to,
+      onRemove: () => handleFilterChange("assigned_to", "all"),
+    });
+  }
+  if (dueFilter !== "all") {
+    const labels = { overdue: "Overdue", today: "Due today", upcoming: "Upcoming" } as const;
+    activeChips.push({ id: "due", label: "Due", value: labels[dueFilter], onRemove: () => setDueFilter("all") });
+  }
+
   // Build filters matching CRM Backend
   const filters: Array<[string, string, string]> = useMemo(() => {
     const list: Array<[string, string, string]> = [];
@@ -111,8 +169,8 @@ function ActivitiesPage() {
     return list;
   }, [search.priority, search.status, search.assigned_to]);
 
-  const fetchLimit = pageSize;
-  const fetchStart = (page - 1) * pageSize;
+  const fetchLimit = activeView === "table" ? pageSize : 100;
+  const fetchStart = activeView === "table" ? (page - 1) * pageSize : 0;
 
   const listQuery = useQuery({
     ...activityListOptions({
@@ -156,6 +214,13 @@ function ActivitiesPage() {
     });
   }, [listQuery.data, dueFilter]);
 
+  const viewOptions = [
+    { mode: "table" as const, label: "Table view", icon: LayoutList },
+    { mode: "kanban" as const, label: "Kanban board", icon: Columns3 },
+    { mode: "grid" as const, label: "Cards view", icon: LayoutGrid },
+  ];
+  const CurrentViewIcon = viewOptions.find((v) => v.mode === activeView)?.icon ?? LayoutList;
+
   function handleFilterChange(key: "priority" | "status" | "assigned_to", value: string) {
     void navigate({
       search: (prev) => ({
@@ -163,6 +228,26 @@ function ActivitiesPage() {
         [key]: value === "all" ? undefined : value,
         page: undefined,
       }),
+    });
+  }
+
+  function handleViewChange(view: TaskView) {
+    void navigate({ search: (prev) => ({ ...prev, view: view === "table" ? undefined : view, page: undefined }) });
+  }
+
+  function handleClearFilters() {
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        q: undefined,
+        priority: undefined,
+        status: undefined,
+        assigned_to: undefined,
+        page: undefined,
+      }),
+    }).then(() => {
+      setSearchTitle("");
+      setDueFilter("all");
     });
   }
 
@@ -188,24 +273,74 @@ function ActivitiesPage() {
   };
 
   return (
-    <div className="flex h-full flex-col bg-background overflow-hidden">
-      <div className="shrink-0 border-b border-border/70 bg-card/40 px-3 py-3 sm:px-6 sm:py-4 backdrop-blur-sm">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-foreground">Tasks</h1>
-              <span className="text-xs font-medium text-muted-foreground tabular-nums">{total}</span>
+    <Page>
+      <PageHeader
+        title="Tasks"
+        badge={
+          <span className="text-xs font-medium tabular-nums text-muted-foreground">{total}</span>
+        }
+        actions={
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="hidden items-center rounded-md border border-border/70 bg-muted/30 p-0.5 sm:flex">
+              {viewOptions.map((option) => {
+                const Icon = option.icon;
+                const active = activeView === option.mode;
+                return (
+                  <Button
+                    key={option.mode}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => handleViewChange(option.mode)}
+                    aria-pressed={active}
+                    className={cn(
+                      "h-7 gap-1.5 rounded-sm px-2.5 text-xs",
+                      active
+                        ? "bg-background font-semibold text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <Icon className="size-3.5" />
+                    <span>{option.mode === "table" ? "Table" : option.mode === "kanban" ? "Kanban" : "Cards"}</span>
+                  </Button>
+                );
+              })}
             </div>
-            <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5">Track work, priorities, and owners.</p>
-          </div>
-          <Button size="sm" onClick={handleOpenCreateModal} className="h-9 sm:h-8 px-3 sm:px-3.5 gap-1.5 text-xs font-semibold shrink-0">
-            <Plus className="size-3.5" />
-            <span>New</span>
-          </Button>
-        </div>
 
-        <div className="mt-3 flex flex-col gap-2">
-          <form onSubmit={handleSearchSubmit} className="w-full sm:max-w-[280px]">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="icon" className="size-9 sm:hidden" aria-label="Change task view">
+                  <CurrentViewIcon className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-40 text-xs">
+                {viewOptions.map((option) => {
+                  const Icon = option.icon;
+                  return (
+                    <DropdownMenuItem
+                      key={option.mode}
+                      onClick={() => handleViewChange(option.mode)}
+                      className="flex cursor-pointer items-center justify-between"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Icon className="size-4 text-muted-foreground" />
+                        <span>{option.label}</span>
+                      </div>
+                      {activeView === option.mode && <Check className="size-3.5 text-primary" />}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            <Button size="sm" onClick={handleOpenCreateModal} className="h-9 gap-1.5 px-3 text-xs font-semibold sm:h-8 sm:px-3.5">
+              <Plus className="size-3.5" />
+              <span>New</span>
+            </Button>
+          </div>
+        }
+        filters={
+          <div className="flex w-full flex-col gap-2">
+          <form onSubmit={handleSearchSubmit} className="relative w-full sm:max-w-[280px]">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -266,14 +401,7 @@ function ActivitiesPage() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() =>
-                    void navigate({
-                      search: (prev) => ({ ...prev, q: undefined, priority: undefined, status: undefined, assigned_to: undefined, page: undefined }),
-                    }).then(() => {
-                      setSearchTitle("");
-                      setDueFilter("all");
-                    })
-                  }
+                  onClick={handleClearFilters}
                   className="h-9 sm:h-8 px-2.5 text-xs text-muted-foreground"
                   aria-label="Clear all task filters"
                 >
@@ -286,78 +414,168 @@ function ActivitiesPage() {
               </Button>
             </div>
           </div>
-        </div>
-      </div>
-
-      {/* Main Table Content */}
-      <div className="flex-1 flex flex-col min-h-0">
-        {error && (
-          <div className="p-4">
-            <Alert variant="destructive">
-              <TriangleAlert className="size-4" />
-              <AlertTitle>Error loading tasks</AlertTitle>
-              <AlertDescription>{errorMessage(error)}</AlertDescription>
-            </Alert>
           </div>
+        }
+      />
+
+      <FilterChipsBar chips={activeChips} onClearAll={handleClearFilters} />
+
+      {/* Main Content Area */}
+      <div className="flex min-h-0 flex-1 flex-col">
+        {error && (
+          <Alert variant="destructive" className="mb-6">
+            <TriangleAlert className="size-4" />
+            <AlertTitle>Could not load tasks</AlertTitle>
+            <AlertDescription className="flex items-center justify-between gap-2">
+              <span>{errorMessage(error)}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  void metaQuery.refetch();
+                  void listQuery.refetch();
+                  void countQuery.refetch();
+                }}
+                className="gap-1 text-xs"
+              >
+                <RefreshCw className="size-3" />
+                Retry
+              </Button>
+            </AlertDescription>
+          </Alert>
         )}
 
-        <div className="flex-1 overflow-y-auto">
-          <ActivityTable
-            rows={visibleRows}
-            sort={sort}
-            onSortChange={(nextSort) =>
-              void navigate({
-                search: (prev) => ({
-                  ...prev,
-                  sort: nextSort.field,
-                  dir: nextSort.direction,
-                }),
-              })
-            }
-            onRowClick={(name) => {
-              const item = (listQuery.data ?? []).find((a) => String(a["name"]) === name);
-              if (item) handleEdit(item);
-            }}
-            onEdit={handleEdit}
-            loading={loading}
-            emptyAction={
-              <Button
-                size="sm"
-                variant="contrast"
-                onClick={handleOpenCreateModal}
-                className="mt-2 h-7 text-xs font-medium px-3 gap-1.5"
-              >
-                <Plus className="size-3.5" />
-                <span>Create Task</span>
-              </Button>
-            }
-          />
+        <div className={cn("flex-1", activeView === "table" ? "overflow-y-auto" : "overflow-auto p-3 sm:p-6")}>
+          {activeView === "table" ? (
+            <ActivityTable
+              meta={meta}
+              rows={visibleRows}
+              sort={sort}
+              onSortChange={(nextSort) =>
+                void navigate({
+                  search: (prev) => ({
+                    ...prev,
+                    sort: nextSort.field,
+                    dir: nextSort.direction,
+                  }),
+                })
+              }
+              onRowClick={(name) => {
+                const item = (listQuery.data ?? []).find((a) => String(a["name"]) === name);
+                if (item) handleEdit(item);
+              }}
+              onEdit={handleEdit}
+              loading={loading}
+              emptyAction={
+                <Button
+                  size="sm"
+                  variant="contrast"
+                  onClick={handleOpenCreateModal}
+                  className="mt-2 h-7 gap-1.5 px-3 text-xs font-medium"
+                >
+                  <Plus className="size-3.5" />
+                  <span>Create Task</span>
+                </Button>
+              }
+            />
+          ) : meta ? (
+            activeView === "kanban" ? (
+              <ActivityKanban
+                meta={meta}
+                rows={visibleRows}
+                onRowClick={(name) => {
+                  const item = visibleRows.find((a) => String(a["name"]) === name);
+                  if (item) handleEdit(item);
+                }}
+                onEdit={handleEdit}
+                onAddInStatus={handleOpenCreateModal}
+                loading={loading}
+                groupBy={groupBy}
+                onGroupByChange={setGroupBy}
+              />
+            ) : (
+              <ActivityGrid
+                meta={meta}
+                rows={visibleRows}
+                onRowClick={(name) => {
+                  const item = visibleRows.find((a) => String(a["name"]) === name);
+                  if (item) handleEdit(item);
+                }}
+                onEdit={handleEdit}
+                loading={loading}
+                emptyAction={
+                  <Button
+                    size="sm"
+                    variant="contrast"
+                    onClick={handleOpenCreateModal}
+                    className="mt-2 h-7 gap-1.5 px-3 text-xs font-medium"
+                  >
+                    <Plus className="size-3.5" />
+                    <span>Create Task</span>
+                  </Button>
+                }
+              />
+            )
+          ) : null}
         </div>
 
-        {/* Footer Pagination matching CRM Backend */}
-        <div className="border-t border-border px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-y-2 text-xs text-muted-foreground bg-card/20 shrink-0">
-          {/* Page size toggle pills: 20 | 50 | 100 */}
-          <div className="flex items-center gap-1 bg-muted/40 p-0.5 rounded-md border border-border/60">
-            {[20, 50, 100].map((size) => (
-              <button
-                key={size}
-                type="button"
-                onClick={() => setPageSize(size)}
-                className={cn(
-                  "px-2.5 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer",
-                  pageSize === size
-                    ? "bg-background text-foreground shadow-xs font-semibold"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {size}
-              </button>
-            ))}
-          </div>
+        {/* Footer pagination */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-2 pt-2 text-xs text-muted-foreground">
+          {activeView === "table" ? (
+            <div className="flex items-center gap-1 rounded-md border border-border/60 bg-muted/40 p-0.5">
+              {[20, 50, 100].map((size) => (
+                <button
+                  key={size}
+                  type="button"
+                  onClick={() => {
+                    setPageSize(size);
+                    void navigate({ search: (prev) => ({ ...prev, page: undefined }) });
+                  }}
+                  className={cn(
+                    "cursor-pointer rounded px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+                    pageSize === size
+                      ? "bg-background font-semibold text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {size}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="font-medium">{visibleRows.length} shown</span>
+          )}
 
-          {/* Count e.g. "2 of 2" */}
-          <div className="text-xs font-medium text-muted-foreground">
-            {listQuery.data?.length ?? 0} of {total}
+          <div className="flex items-center gap-3">
+            <span className="font-medium tabular-nums">
+              {total === 0
+                ? "0 of 0"
+                : `${(page - 1) * pageSize + 1} - ${Math.min(page * pageSize, total)} of ${total}`}
+            </span>
+            {activeView === "table" && (
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-6 text-muted-foreground hover:text-foreground"
+                  disabled={page <= 1}
+                  aria-label="Previous page"
+                  onClick={() => void navigate({ search: (prev) => ({ ...prev, page: Math.max(1, page - 1) }) })}
+                >
+                  <ChevronLeft className="size-3.5" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-6 text-muted-foreground hover:text-foreground"
+                  disabled={page >= pageCount}
+                  aria-label="Next page"
+                  onClick={() => void navigate({ search: (prev) => ({ ...prev, page: page + 1 }) })}
+                >
+                  <ChevronRight className="size-3.5" />
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -369,6 +587,6 @@ function ActivitiesPage() {
         activity={editingActivity}
         onSuccess={() => void listQuery.refetch()}
       />
-    </div>
+    </Page>
   );
 }

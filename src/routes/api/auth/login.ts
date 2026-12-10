@@ -4,6 +4,7 @@ import { ensureCloudflareEnv } from "@/lib/cloudflare-bindings";
 import { clientIp, loginAttemptKey, resolveLoginRateLimiter } from "@/lib/login-rate-limit";
 import {
   erpnextBaseUrl,
+  frappeBaseUrl,
   isDedicatedSystemUser,
   isSystemUserRoles,
   isUserAllowed,
@@ -115,15 +116,15 @@ async function login(request: Request): Promise<Response> {
     // keep typed name
   }
 
-  // Resolve canonical user id & roles using temporary session cookie
+  // Resolve canonical user id & roles using ERP session cookie (auth authority).
   let userId = usr;
   let roles: string[] = [];
-  const setCookie = loginResponse.headers.get("set-cookie") ?? "";
-  const sid = /(?:^|[,\s])sid=([^;,\s]+)/.exec(setCookie)?.[1];
-  if (sid && sid !== "Guest") {
+  const erpSetCookie = loginResponse.headers.get("set-cookie") ?? "";
+  const erpSid = /(?:^|[,\s])sid=([^;,\s]+)/.exec(erpSetCookie)?.[1];
+  if (erpSid && erpSid !== "Guest") {
     try {
       const who = await fetch(`${effectiveBase}/api/method/frappe.auth.get_logged_user`, {
-        headers: { Cookie: `sid=${sid}`, Accept: "application/json" },
+        headers: { Cookie: `sid=${erpSid}`, Accept: "application/json" },
         signal: AbortSignal.timeout(15_000),
       });
       if (who.ok) {
@@ -139,7 +140,7 @@ async function login(request: Request): Promise<Response> {
       const userRes = await fetch(
         `${effectiveBase}/api/resource/User/${encodeURIComponent(userId)}`,
         {
-          headers: { Cookie: `sid=${sid}`, Accept: "application/json" },
+          headers: { Cookie: `sid=${erpSid}`, Accept: "application/json" },
           signal: AbortSignal.timeout(10_000),
         },
       );
@@ -158,7 +159,7 @@ async function login(request: Request): Promise<Response> {
         const docRes = await fetch(
           `${effectiveBase}/api/method/frappe.desk.form.load.getdoc?doctype=User&name=${encodeURIComponent(userId)}`,
           {
-            headers: { Cookie: `sid=${sid}`, Accept: "application/json" },
+            headers: { Cookie: `sid=${erpSid}`, Accept: "application/json" },
             signal: AbortSignal.timeout(10_000),
           },
         );
@@ -183,6 +184,27 @@ async function login(request: Request): Promise<Response> {
     }
   }
 
+  // Best-effort CRM session for user-scoped CRM permissions. ERP remains the login authority.
+  let crmSid: string | undefined;
+  const crmBase = frappeBaseUrl();
+  if (crmBase) {
+    try {
+      const crmLogin = await fetch(`${crmBase}/api/method/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ usr, pwd }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (crmLogin.ok) {
+        const crmCookie = crmLogin.headers.get("set-cookie") ?? "";
+        const sid = /(?:^|[,\s])sid=([^;,\s]+)/.exec(crmCookie)?.[1];
+        if (sid && sid !== "Guest") crmSid = sid;
+      }
+    } catch {
+      // CRM session unavailable; CRM requests will be denied with a clear error.
+    }
+  }
+
   if (!isUserAllowed(userId, usr)) {
     return jsonResponse({ error: "This account is not allowed to use this app" }, 403);
   }
@@ -199,6 +221,8 @@ async function login(request: Request): Promise<Response> {
       roles,
       isSystemUser,
       isDedicatedSystem,
+      ...(erpSid && erpSid !== "Guest" ? { erpSid } : {}),
+      ...(crmSid ? { crmSid } : {}),
       exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
     },
     secret,

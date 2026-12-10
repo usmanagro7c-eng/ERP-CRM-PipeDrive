@@ -1,21 +1,26 @@
 import { useMemo, useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowUpDown,
   Check,
   Filter,
-  Loader2,
   Plus,
   RefreshCw,
+  Search,
   StickyNote,
   Trash2,
+  TriangleAlert,
 } from "lucide-react";
 
+import { Page, PageHeader } from "@/components/page-header";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { FilterChipsBar, type FilterChip } from "@/components/ui/filter-chips-bar";
+import { LoadingState } from "@/components/ui/loading";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,9 +28,10 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { errorMessage } from "@/hooks/use-activities";
 import { notesListOptions, useDeleteNote, type CrmNote } from "@/hooks/use-notes";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { NoteFormModal } from "@/components/notes/note-form-modal";
-import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app/notes")({
   head: () => ({ meta: [{ title: "Notes · AgroCRM" }] }),
@@ -81,11 +87,14 @@ function NotesPage() {
   const [searchTitle, setSearchTitle] = useState("");
   const [searchContent, setSearchContent] = useState("");
 
+  const debouncedTitle = useDebouncedValue(searchTitle, 350);
   const {
     data: notes = [],
     isLoading,
+    isFetching,
+    error,
     refetch,
-  } = useQuery(notesListOptions({ search: searchTitle || undefined }));
+  } = useQuery(notesListOptions({ search: debouncedTitle.trim() || undefined }));
   const deleteMutation = useDeleteNote();
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -132,106 +141,161 @@ function NotesPage() {
   const hasAnyNotes = notes.length > 0;
   const hasActiveFilters = Boolean(searchTitle.trim() || searchContent.trim() || filterMode !== "all");
 
+  function clearFilters() {
+    setSearchTitle("");
+    setSearchContent("");
+    setFilterMode("all");
+  }
+
+  const activeChips: FilterChip[] = [];
+  if (searchTitle.trim()) {
+    activeChips.push({
+      id: "title",
+      label: "Title",
+      value: searchTitle.trim(),
+      onRemove: () => setSearchTitle(""),
+    });
+  }
+  if (searchContent.trim()) {
+    activeChips.push({
+      id: "content",
+      label: "Content",
+      value: searchContent.trim(),
+      onRemove: () => setSearchContent(""),
+    });
+  }
+  if (filterMode !== "all") {
+    activeChips.push({
+      id: "scope",
+      label: "Show",
+      value: filterMode === "linked" ? "Linked records" : "Standalone",
+      onRemove: () => setFilterMode("all"),
+    });
+  }
+
   return (
-    <div className="flex h-full flex-col bg-background overflow-hidden">
-      <div className="shrink-0 border-b border-border/70 bg-card/40 px-3 py-3 sm:px-6 sm:py-4 backdrop-blur-sm">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-foreground">Notes</h1>
-              <span className="text-xs font-medium text-muted-foreground tabular-nums">{visibleNotes.length}</span>
-            </div>
-            <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5">Capture context, meetings, and follow-ups.</p>
-          </div>
-          <Button size="sm" onClick={handleOpenCreate} className="h-9 sm:h-8 px-3 sm:px-3.5 gap-1.5 text-xs font-semibold shrink-0">
+    <Page>
+      <PageHeader
+        title="Notes"
+        badge={
+          <span className="text-xs font-medium tabular-nums text-muted-foreground">{visibleNotes.length}</span>
+        }
+        actions={
+          <Button
+            size="sm"
+            onClick={handleOpenCreate}
+            className="h-9 gap-1.5 px-3 text-xs font-semibold sm:h-8 sm:px-3.5"
+            aria-label="Create note"
+          >
             <Plus className="size-3.5" />
             <span>New</span>
           </Button>
-        </div>
+        }
+        filters={
+          <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="grid flex-1 grid-cols-2 gap-2 sm:max-w-[420px]">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={searchTitle}
+                  onChange={(e) => setSearchTitle(e.target.value)}
+                  placeholder="Search title"
+                  aria-label="Search notes by title"
+                  className="h-9 w-full bg-background/70 pl-8 pr-3 text-sm sm:h-8 sm:text-xs"
+                />
+              </div>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={searchContent}
+                  onChange={(e) => setSearchContent(e.target.value)}
+                  placeholder="Search content"
+                  aria-label="Search notes by content"
+                  className="h-9 w-full bg-background/70 pl-8 pr-3 text-sm sm:h-8 sm:text-xs"
+                />
+              </div>
+            </div>
 
-        <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-2">
-          <div className="grid grid-cols-2 gap-2 flex-1">
-            <Input
-              value={searchTitle}
-              onChange={(e) => setSearchTitle(e.target.value)}
-              placeholder="Search title"
-              aria-label="Search notes by title"
-              className="h-9 sm:h-8 text-sm sm:text-xs bg-background/70 border-border/70"
-            />
-            <Input
-              value={searchContent}
-              onChange={(e) => setSearchContent(e.target.value)}
-              placeholder="Search content"
-              aria-label="Search notes by content"
-              className="h-9 sm:h-8 text-sm sm:text-xs bg-background/70 border-border/70"
-            />
+            <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => void refetch()}
+                disabled={isFetching}
+                className="size-9 shrink-0 text-muted-foreground sm:size-8"
+                title="Refresh"
+                aria-label="Refresh notes"
+              >
+                <RefreshCw className="size-4 sm:size-3.5" />
+              </Button>
+
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm" aria-label="Filter notes" className="h-9 gap-1.5 bg-background/70 px-2.5 text-xs sm:h-8">
+                    <Filter className="size-3.5 text-muted-foreground" />
+                    <span className="hidden sm:inline">Filter</span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-44 text-xs">
+                  <DropdownMenuLabel>Show</DropdownMenuLabel>
+                  {[
+                    { value: "all", label: "All notes" },
+                    { value: "linked", label: "Linked records" },
+                    { value: "standalone", label: "Standalone" },
+                  ].map((option) => (
+                    <DropdownMenuItem key={option.value} onClick={() => setFilterMode(option.value as typeof filterMode)} className="flex cursor-pointer items-center justify-between">
+                      <span>{option.label}</span>
+                      {filterMode === option.value && <Check className="size-3.5" />}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm" aria-label="Sort notes" className="h-9 gap-1.5 bg-background/70 px-2.5 text-xs sm:h-8">
+                    <ArrowUpDown className="size-3.5 text-muted-foreground" />
+                    <span className="hidden sm:inline">Sort</span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-44 text-xs">
+                  <DropdownMenuLabel>Sort by</DropdownMenuLabel>
+                  {[
+                    { value: "modified", label: "Last updated" },
+                    { value: "creation", label: "Newest first" },
+                    { value: "title", label: "Title A–Z" },
+                  ].map((option) => (
+                    <DropdownMenuItem key={option.value} onClick={() => setSortBy(option.value as typeof sortBy)} className="flex cursor-pointer items-center justify-between">
+                      <span>{option.label}</span>
+                      {sortBy === option.value && <Check className="size-3.5" />}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
+        }
+      />
 
-          <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => void refetch()}
-              className="size-9 sm:size-8 text-muted-foreground shrink-0"
-              title="Refresh"
-              aria-label="Refresh notes"
-            >
-              <RefreshCw className="size-4 sm:size-3.5" />
-            </Button>
+      <FilterChipsBar chips={activeChips} onClearAll={clearFilters} />
 
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" aria-label="Filter notes" className="h-9 sm:h-8 px-2.5 text-xs gap-1.5 bg-background/70 border-border/70">
-                  <Filter className="size-3.5 text-muted-foreground" />
-                  <span className="hidden sm:inline">Filter</span>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44 text-xs">
-                <DropdownMenuLabel>Show</DropdownMenuLabel>
-                {[
-                  { value: "all", label: "All notes" },
-                  { value: "linked", label: "Linked records" },
-                  { value: "standalone", label: "Standalone" },
-                ].map((option) => (
-                  <DropdownMenuItem key={option.value} onClick={() => setFilterMode(option.value as typeof filterMode)} className="flex cursor-pointer items-center justify-between">
-                    <span>{option.label}</span>
-                    {filterMode === option.value && <Check className="size-3.5" />}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" aria-label="Sort notes" className="h-9 sm:h-8 px-2.5 text-xs gap-1.5 bg-background/70 border-border/70">
-                  <ArrowUpDown className="size-3.5 text-muted-foreground" />
-                  <span className="hidden sm:inline">Sort</span>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44 text-xs">
-                <DropdownMenuLabel>Sort by</DropdownMenuLabel>
-                {[
-                  { value: "modified", label: "Last updated" },
-                  { value: "creation", label: "Newest first" },
-                  { value: "title", label: "Title A–Z" },
-                ].map((option) => (
-                  <DropdownMenuItem key={option.value} onClick={() => setSortBy(option.value as typeof sortBy)} className="flex cursor-pointer items-center justify-between">
-                    <span>{option.label}</span>
-                    {sortBy === option.value && <Check className="size-3.5" />}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Canvas Body */}
-      <div className="flex-1 flex flex-col p-3 sm:p-6 overflow-y-auto">
+      {/* Main Content Area */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto p-3 sm:p-6">
+        {error ? (
+          <Alert variant="destructive" className="mb-6">
+            <TriangleAlert className="size-4" />
+            <AlertTitle>Could not load notes</AlertTitle>
+            <AlertDescription className="flex items-center justify-between gap-2">
+              <span>{errorMessage(error)}</span>
+              <Button variant="outline" size="sm" onClick={() => void refetch()} className="gap-1 text-xs">
+                <RefreshCw className="size-3" />
+                Retry
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {isLoading ? (
-          <div className="flex h-64 items-center justify-center">
-            <Loader2 className="size-7 animate-spin text-muted-foreground" />
-          </div>
+          <LoadingState title="Loading notes..." description="Fetching notes and linked records..." />
         ) : visibleNotes.length === 0 ? (
           <div className="flex flex-col items-center justify-center text-center py-16 max-w-md mx-auto">
             <div className="size-12 rounded-2xl bg-muted/60 border border-border/60 flex items-center justify-center text-muted-foreground mb-3">
@@ -246,7 +310,7 @@ function NotesPage() {
                 : "Capture key context from calls, meetings, and deals."}
             </p>
             {hasAnyNotes && hasActiveFilters ? (
-              <Button size="sm" variant="outline" onClick={() => { setSearchTitle(""); setSearchContent(""); setFilterMode("all"); }} className="mt-4 h-9 sm:h-8 text-xs px-4">
+              <Button size="sm" variant="outline" onClick={clearFilters} className="mt-4 h-9 sm:h-8 text-xs px-4">
                 Clear filters
               </Button>
             ) : (
@@ -264,8 +328,17 @@ function NotesPage() {
               return (
                 <div
                   key={note.name}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => handleOpenEdit(note)}
-                  className="group relative rounded-xl border border-border/70 bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:-translate-y-0.5 hover:shadow-[0_8px_24px_-12px_rgba(0,0,0,0.18)] hover:border-border transition-[transform,box-shadow,border-color] duration-200 cursor-pointer flex flex-col justify-between min-h-[156px]"
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      handleOpenEdit(note);
+                    }
+                  }}
+                  className="group relative flex min-h-[156px] cursor-pointer flex-col justify-between rounded-xl border border-border/70 bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)] outline-none transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-border hover:shadow-[0_8px_24px_-12px_rgba(0,0,0,0.18)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
@@ -334,6 +407,6 @@ function NotesPage() {
           void deleteMutation.mutateAsync(name).finally(() => setDeleteTarget(null));
         }}
       />
-    </div>
+    </Page>
   );
 }

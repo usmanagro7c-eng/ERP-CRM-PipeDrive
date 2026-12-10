@@ -1,7 +1,8 @@
 /**
- * Minimal signed-cookie session (HMAC-SHA256 via Web Crypto, so it runs on Node and
- * Cloudflare Workers alike). The cookie only carries the user's id and an expiry; it is
- * HttpOnly, so browser scripts never see it, and it cannot be forged without SESSION_SECRET.
+ * Encrypted + signed cookie session (AES-GCM + HMAC-SHA256 via Web Crypto, runs on Node and
+ * Cloudflare Workers). The cookie carries the signed-in user's identity and backend session ids
+ * so proxy requests can run with that user's Frappe permissions. It is HttpOnly and encrypted,
+ * so browser scripts cannot read it and tampering is rejected.
  */
 
 export const SESSION_COOKIE = "agrocrm_session";
@@ -18,6 +19,10 @@ export interface SessionPayload {
   isSystemUser?: boolean;
   /** True when user is strictly a system user with no sales access */
   isDedicatedSystem?: boolean;
+  /** ERP backend session id (sid) for user-scoped requests. */
+  erpSid?: string;
+  /** CRM backend session id (sid) for user-scoped requests. */
+  crmSid?: string;
   /** Expiry, unix seconds. */
   exp: number;
 }
@@ -43,7 +48,7 @@ function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
   }
 }
 
-async function importKey(secret: string, usage: "sign" | "verify"): Promise<CryptoKey> {
+async function importHmacKey(secret: string, usage: "sign" | "verify"): Promise<CryptoKey> {
   return crypto.subtle.importKey(
     "raw",
     encoder.encode(secret),
@@ -53,10 +58,20 @@ async function importKey(secret: string, usage: "sign" | "verify"): Promise<Cryp
   );
 }
 
+async function importAesKey(secret: string): Promise<CryptoKey> {
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(`agrocrm.session:${secret}`));
+  return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
 export async function signSession(payload: SessionPayload, secret: string): Promise<string> {
-  const body = toBase64Url(encoder.encode(JSON.stringify(payload)));
-  const key = await importKey(secret, "sign");
-  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const aesKey = await importAesKey(secret);
+  const encrypted = new Uint8Array(
+    await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, encoder.encode(JSON.stringify(payload))),
+  );
+  const body = `${toBase64Url(iv)}.${toBase64Url(encrypted)}`;
+  const hmacKey = await importHmacKey(secret, "sign");
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", hmacKey, encoder.encode(body)));
   return `${body}.${toBase64Url(signature)}`;
 }
 
@@ -66,20 +81,23 @@ export async function verifySession(
   now: number = Math.floor(Date.now() / 1000),
 ): Promise<SessionPayload | null> {
   if (!token) return null;
-  const [body, signature, extra] = token.split(".");
-  if (!body || !signature || extra !== undefined) return null;
-  const signatureBytes = fromBase64Url(signature);
-  if (!signatureBytes) return null;
+  const [ivPart, encryptedPart, signature, extra] = token.split(".");
+  if (!ivPart || !encryptedPart || !signature || extra !== undefined) return null;
 
-  const key = await importKey(secret, "verify");
-  // crypto.subtle.verify compares in constant time.
-  const valid = await crypto.subtle.verify("HMAC", key, signatureBytes, encoder.encode(body));
+  const signatureBytes = fromBase64Url(signature);
+  const iv = fromBase64Url(ivPart);
+  const encrypted = fromBase64Url(encryptedPart);
+  if (!signatureBytes || !iv || !encrypted) return null;
+
+  const body = `${ivPart}.${encryptedPart}`;
+  const hmacKey = await importHmacKey(secret, "verify");
+  const valid = await crypto.subtle.verify("HMAC", hmacKey, signatureBytes, encoder.encode(body));
   if (!valid) return null;
 
-  const bodyBytes = fromBase64Url(body);
-  if (!bodyBytes) return null;
   try {
-    const payload = JSON.parse(new TextDecoder().decode(bodyBytes)) as Partial<SessionPayload>;
+    const aesKey = await importAesKey(secret);
+    const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, aesKey, encrypted);
+    const payload = JSON.parse(new TextDecoder().decode(decrypted)) as Partial<SessionPayload>;
     if (typeof payload.u !== "string" || typeof payload.exp !== "number" || payload.exp <= now) {
       return null;
     }
@@ -91,6 +109,8 @@ export async function verifySession(
       ...(payload.isDedicatedSystem !== undefined
         ? { isDedicatedSystem: Boolean(payload.isDedicatedSystem) }
         : {}),
+      ...(typeof payload.erpSid === "string" && payload.erpSid ? { erpSid: payload.erpSid } : {}),
+      ...(typeof payload.crmSid === "string" && payload.crmSid ? { crmSid: payload.crmSid } : {}),
       exp: payload.exp,
     };
   } catch {

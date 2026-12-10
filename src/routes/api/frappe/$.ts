@@ -27,11 +27,7 @@ import {
   type UploadInfo,
 } from "@/lib/frappe-proxy";
 import {
-  erpnextApiKey,
-  erpnextApiSecret,
   erpnextBaseUrl,
-  frappeApiKey,
-  frappeApiSecret,
   frappeBaseUrl,
   getSession,
   isSystemUserRoles,
@@ -54,7 +50,7 @@ const META_TTL_MS = 5 * 60 * 1000;
 
 const linkTargetsCache = new Map<string, { targets: Set<string>; expires: number }>();
 
-async function allowedLinkTargets(baseUrl: string, authHeader: string): Promise<Set<string>> {
+async function allowedLinkTargets(baseUrl: string, sid: string): Promise<Set<string>> {
   const cached = linkTargetsCache.get(baseUrl);
   if (cached && cached.expires > Date.now()) return cached.targets;
   const fallback = new Set([...DEFAULT_LINK_TARGETS]);
@@ -62,7 +58,7 @@ async function allowedLinkTargets(baseUrl: string, authHeader: string): Promise<
     const response = await fetch(
       `${baseUrl}/api/method/frappe.desk.form.load.getdoctype?doctype=${encodeURIComponent(ORG_DOCTYPE)}`,
       {
-        headers: { Authorization: authHeader, Accept: "application/json" },
+        headers: { Cookie: `sid=${sid}`, Accept: "application/json" },
         signal: AbortSignal.timeout(15_000),
       },
     );
@@ -98,13 +94,10 @@ async function allowedLinkTargets(baseUrl: string, authHeader: string): Promise<
 }
 
 async function forward(request: Request): Promise<Response> {
-  const crmApiKey = frappeApiKey();
-  const crmApiSecret = frappeApiSecret();
-  if (!crmApiKey || !crmApiSecret || !sessionSecret()) {
+  if (!sessionSecret()) {
     return jsonResponse(
       {
-        _proxy_error:
-          "Server is not configured. Set FRAPPE_API_KEY, FRAPPE_API_SECRET and SESSION_SECRET (32+ chars).",
+        _proxy_error: "Server is not configured. Set SESSION_SECRET (32+ characters).",
       },
       503,
     );
@@ -323,22 +316,32 @@ async function forward(request: Request): Promise<Response> {
       isErpNextRequest(rawPath, incoming.searchParams, bodyDocType);
 
   const targetBaseUrl = isErpNext ? erpnextBaseUrl() : frappeBaseUrl();
-  let targetAuthHeader: string;
-  if (isErpNext) {
-    const erpKey = erpnextApiKey();
-    const erpSecret = erpnextApiSecret();
-    if (!erpKey || !erpSecret) {
-      return jsonResponse(
-        { _proxy_error: "Server is not configured: set ERPNEXT_API_KEY and ERPNEXT_API_SECRET." },
-        503,
-      );
-    }
-    targetAuthHeader = `token ${erpKey}:${erpSecret}`;
-  } else {
-    targetAuthHeader = `token ${crmApiKey}:${crmApiSecret}`;
+  if (!targetBaseUrl) {
+    return jsonResponse(
+      {
+        _proxy_error: isErpNext
+          ? "Server is not configured: set ERPNEXT_BASE_URL."
+          : "Server is not configured: set FRAPPE_BASE_URL.",
+      },
+      503,
+    );
   }
 
-  const headers = new Headers({ Authorization: targetAuthHeader, Accept: "application/json" });
+  // Use the logged-in user's backend session so Frappe permissions apply per user.
+  const targetSid = isErpNext ? session.erpSid : session.crmSid;
+  if (!targetSid) {
+    return jsonResponse(
+      {
+        _proxy_error: isErpNext
+          ? "ERP session missing. Please sign in again."
+          : "CRM session missing for this user. Please sign in again or contact an administrator.",
+      },
+      403,
+    );
+  }
+
+  const targetAuthHeader = `sid=${targetSid}`;
+  const headers = new Headers({ Cookie: targetAuthHeader, Accept: "application/json" });
   if (forwardBody) {
     const contentType = request.headers.get("content-type");
     if (contentType) headers.set("Content-Type", contentType);
@@ -353,7 +356,7 @@ async function forward(request: Request): Promise<Response> {
         return jsonResponse({ _proxy_error: `Blocked read of ${dt}` }, 403);
       }
       if (!DEFAULT_LINK_TARGETS.has(dt)) {
-        const targets = await allowedLinkTargets(targetBaseUrl, targetAuthHeader);
+        const targets = await allowedLinkTargets(targetBaseUrl, targetSid);
         if (!targets.has(dt)) {
           return jsonResponse({ _proxy_error: `Blocked read of ${dt}` }, 403);
         }

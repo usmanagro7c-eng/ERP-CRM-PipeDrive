@@ -1,23 +1,28 @@
 import { useState, useMemo } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
   Clock,
-  Loader2,
   MoreVertical,
   PhoneCall,
   Plus,
   RefreshCw,
   Trash2,
+  TriangleAlert,
   X,
 } from "lucide-react";
 
+import { Page, PageHeader } from "@/components/page-header";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { FilterChipsBar, type FilterChip } from "@/components/ui/filter-chips-bar";
 import { Input } from "@/components/ui/input";
+import { LoadingState } from "@/components/ui/loading";
 import {
   Select,
   SelectContent,
@@ -41,6 +46,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { errorMessage } from "@/hooks/use-activities";
 import { callLogsListOptions, useDeleteCallLog, type CrmCallLog } from "@/hooks/use-call-logs";
 import { CallFormModal } from "@/components/calls/call-form-modal";
 import { cn } from "@/lib/utils";
@@ -51,7 +57,7 @@ export const Route = createFileRoute("/_app/calls")({
 });
 
 const CALL_TYPES = ["Outbound", "Inbound"];
-const CALL_STATUSES = ["Connected", "No Answer", "Busy", "Failed"];
+const CALL_STATUSES = ["Connected", "Completed", "No Answer", "Missed", "Busy", "Failed"];
 
 function formatRelativeTime(dateStr: unknown): string {
   if (!dateStr || typeof dateStr !== "string") return "-";
@@ -92,28 +98,40 @@ function formatDuration(sec?: number) {
   return `${s}s`;
 }
 
+function normalizeCallStatus(status?: string): string {
+  const raw = (status || "Connected").trim();
+  const labels: Record<string, string> = {
+    connected: "Connected",
+    completed: "Completed",
+    "no answer": "No answer",
+    missed: "Missed",
+    busy: "Busy",
+    failed: "Failed",
+  };
+  return labels[raw.toLowerCase()] ?? raw;
+}
+
+function isOutboundCall(type?: string): boolean {
+  return ["outbound", "outgoing"].includes(String(type ?? "").trim().toLowerCase());
+}
+
 function StatusBadge({ status }: { status?: string | undefined }) {
   const s = (status || "Connected").trim().toLowerCase();
-  let color = "bg-muted text-muted-foreground border-border/40";
-  if (s === "connected") {
+  let color = "border-border/40 bg-muted text-muted-foreground";
+  if (s === "connected" || s === "completed") {
     color =
-      "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800";
-  } else if (s === "no answer") {
+      "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400";
+  } else if (s === "no answer" || s === "missed") {
     color =
-      "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400 border-amber-200 dark:border-amber-800";
+      "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-400";
   } else if (s === "busy" || s === "failed") {
     color =
-      "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400 border-rose-200 dark:border-rose-800";
+      "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-400";
   }
 
   return (
-    <span
-      className={cn(
-        "inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border",
-        color,
-      )}
-    >
-      {status || "Connected"}
+    <span className={cn("inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-medium", color)}>
+      {normalizeCallStatus(status)}
     </span>
   );
 }
@@ -124,19 +142,26 @@ function CallLogsPage() {
   const [fromFilter, setFromFilter] = useState<string>("");
   const [toFilter, setToFilter] = useState<string>("");
   const [pageSize, setPageSize] = useState<number>(20);
+  const [page, setPage] = useState(1);
 
-  const { data: calls = [], isLoading, refetch } = useQuery(callLogsListOptions());
+  const { data: calls = [], isLoading, isFetching, error, refetch } = useQuery(callLogsListOptions());
   const deleteMutation = useDeleteCallLog();
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCall, setEditingCall] = useState<CrmCallLog | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CrmCallLog | null>(null);
 
-  // Filter call logs locally
+  // Filter call logs locally, normalising the two status/type vocabularies
   const filteredCalls = useMemo(() => {
     return calls.filter((c) => {
-      if (filterType !== "all" && c.type !== filterType) return false;
-      if (filterStatus !== "all" && c.status !== filterStatus) return false;
+      if (filterType !== "all") {
+        const type = isOutboundCall(c.type) ? "Outbound" : "Inbound";
+        if (type !== filterType) return false;
+      }
+      if (filterStatus !== "all") {
+        const status = normalizeCallStatus(c.status).toLowerCase();
+        if (status !== filterStatus.toLowerCase()) return false;
+      }
       if (
         fromFilter.trim() &&
         !(c.from || "").toLowerCase().includes(fromFilter.trim().toLowerCase())
@@ -150,9 +175,35 @@ function CallLogsPage() {
     });
   }, [calls, filterType, filterStatus, fromFilter, toFilter]);
 
+  const pageCount = Math.max(1, Math.ceil(filteredCalls.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const pagedCalls = filteredCalls.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
   const hasActiveFilters = Boolean(
     filterType !== "all" || filterStatus !== "all" || fromFilter.trim() || toFilter.trim(),
   );
+
+  const activeChips: FilterChip[] = [];
+  if (filterType !== "all") {
+    activeChips.push({ id: "type", label: "Type", value: filterType, onRemove: () => { setFilterType("all"); setPage(1); } });
+  }
+  if (filterStatus !== "all") {
+    activeChips.push({ id: "status", label: "Status", value: normalizeCallStatus(filterStatus), onRemove: () => { setFilterStatus("all"); setPage(1); } });
+  }
+  if (fromFilter.trim()) {
+    activeChips.push({ id: "from", label: "From", value: fromFilter.trim(), onRemove: () => { setFromFilter(""); setPage(1); } });
+  }
+  if (toFilter.trim()) {
+    activeChips.push({ id: "to", label: "To", value: toFilter.trim(), onRemove: () => { setToFilter(""); setPage(1); } });
+  }
+
+  function clearFilters() {
+    setFilterType("all");
+    setFilterStatus("all");
+    setFromFilter("");
+    setToFilter("");
+    setPage(1);
+  }
 
   function handleOpenCreate() {
     setEditingCall(null);
@@ -165,25 +216,22 @@ function CallLogsPage() {
   }
 
   return (
-    <div className="flex h-full flex-col bg-background overflow-hidden">
-      <div className="shrink-0 border-b border-border/70 bg-card/40 px-3 py-3 sm:px-6 sm:py-4 backdrop-blur-sm">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-foreground">Call Logs</h1>
-              <span className="text-xs font-medium text-muted-foreground tabular-nums">{filteredCalls.length}</span>
-            </div>
-            <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5">Track inbound, outbound, and missed calls.</p>
-          </div>
-          <Button size="sm" onClick={handleOpenCreate} className="h-9 sm:h-8 px-3 sm:px-3.5 gap-1.5 text-xs font-semibold shrink-0">
+    <Page>
+      <PageHeader
+        title="Call Logs"
+        badge={
+          <span className="text-xs font-medium tabular-nums text-muted-foreground">{filteredCalls.length}</span>
+        }
+        actions={
+          <Button size="sm" onClick={handleOpenCreate} className="h-9 gap-1.5 px-3 text-xs font-semibold sm:h-8 sm:px-3.5" aria-label="Create call log">
             <Plus className="size-3.5" />
             <span>New</span>
           </Button>
-        </div>
-
-        <div className="mt-3 flex flex-col gap-2">
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
-            <Select value={filterType} onValueChange={setFilterType}>
+        }
+        filters={
+          <div className="flex w-full flex-col gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+            <Select value={filterType} onValueChange={(value) => { setFilterType(value); setPage(1); }}>
               <SelectTrigger aria-label="Filter by type" className="h-9 sm:h-8 text-xs sm:w-[120px] bg-background/70 border-border/70">
                 <SelectValue placeholder="Type" />
               </SelectTrigger>
@@ -193,7 +241,7 @@ function CallLogsPage() {
               </SelectContent>
             </Select>
 
-            <Select value={filterStatus} onValueChange={setFilterStatus}>
+            <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value); setPage(1); }}>
               <SelectTrigger aria-label="Filter by status" className="h-9 sm:h-8 text-xs sm:w-[130px] bg-background/70 border-border/70">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
@@ -203,13 +251,13 @@ function CallLogsPage() {
               </SelectContent>
             </Select>
 
-            <Input value={fromFilter} onChange={(e) => setFromFilter(e.target.value)} placeholder="From number" className="h-9 sm:h-8 text-sm sm:text-xs sm:w-[150px] bg-background/70 border-border/70" />
-            <Input value={toFilter} onChange={(e) => setToFilter(e.target.value)} placeholder="To number" className="h-9 sm:h-8 text-sm sm:text-xs sm:w-[150px] bg-background/70 border-border/70" />
+            <Input value={fromFilter} onChange={(e) => { setFromFilter(e.target.value); setPage(1); }} placeholder="From number" className="h-9 sm:h-8 text-sm sm:text-xs sm:w-[150px] bg-background/70 border-border/70" />
+            <Input value={toFilter} onChange={(e) => { setToFilter(e.target.value); setPage(1); }} placeholder="To number" className="h-9 sm:h-8 text-sm sm:text-xs sm:w-[150px] bg-background/70 border-border/70" />
           </div>
 
           <div className="flex items-center gap-1 ml-auto">
             {hasActiveFilters && (
-              <Button variant="ghost" size="sm" onClick={() => { setFilterType("all"); setFilterStatus("all"); setFromFilter(""); setToFilter(""); }} className="h-9 sm:h-8 px-2.5 text-xs text-muted-foreground" aria-label="Clear all call log filters">
+              <Button variant="ghost" size="sm" onClick={clearFilters} className="h-9 sm:h-8 px-2.5 text-xs text-muted-foreground" aria-label="Clear all call log filters">
                 <X className="size-3.5 sm:mr-1" />
                 <span className="hidden sm:inline">Clear</span>
               </Button>
@@ -218,31 +266,55 @@ function CallLogsPage() {
               <RefreshCw className="size-4 sm:size-3.5" />
             </Button>
           </div>
-        </div>
-      </div>
-
-      {/* Main Canvas Body */}
-      <div className="flex-1 flex flex-col min-h-0">
-        {isLoading ? (
-          <div className="flex h-64 items-center justify-center">
-            <Loader2 className="size-7 animate-spin text-muted-foreground" />
           </div>
+        }
+      />
+
+      <FilterChipsBar chips={activeChips} onClearAll={clearFilters} />
+
+      {/* Main Content Area */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto p-3 sm:p-6">
+        {error ? (
+          <Alert variant="destructive" className="mb-6">
+            <TriangleAlert className="size-4" />
+            <AlertTitle>Could not load call logs</AlertTitle>
+            <AlertDescription className="flex items-center justify-between gap-2">
+              <span>{errorMessage(error)}</span>
+              <Button variant="outline" size="sm" onClick={() => void refetch()} className="gap-1 text-xs">
+                <RefreshCw className="size-3" />
+                Retry
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {isLoading ? (
+          <LoadingState title="Loading call logs..." description="Fetching call history and summaries..." />
         ) : filteredCalls.length === 0 ? (
-          <div className="flex flex-col items-center justify-center text-center py-16 max-w-md mx-auto flex-1 px-4">
-            <div className="size-12 rounded-2xl bg-muted/60 border border-border/60 flex items-center justify-center text-muted-foreground mb-3">
+          <div className="mx-auto flex max-w-md flex-1 flex-col items-center justify-center px-4 py-16 text-center">
+            <div className="mb-3 flex size-12 items-center justify-center rounded-2xl border border-border/60 bg-muted/60 text-muted-foreground">
               <PhoneCall className="size-5" />
             </div>
-            <h3 className="text-sm font-semibold text-foreground">No call logs found</h3>
-            <p className="text-xs text-muted-foreground mt-1 max-w-sm leading-relaxed">
-              Log calls manually or sync them from your telephony provider.
+            <h3 className="text-sm font-semibold text-foreground">
+              {calls.length === 0 ? "No call logs yet" : "No calls match these filters"}
+            </h3>
+            <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
+              {calls.length === 0
+                ? "Log calls manually or sync them from your telephony provider."
+                : "Try a different type, status, or number to find the calls you need."}
             </p>
-            <Button size="sm" onClick={handleOpenCreate} className="mt-4 h-9 sm:h-8 text-xs font-semibold px-4 gap-1.5">
-              <Plus className="size-3.5" />
-              <span>Create call log</span>
-            </Button>
+            {calls.length === 0 ? (
+              <Button size="sm" onClick={handleOpenCreate} className="mt-4 h-9 gap-1.5 px-4 text-xs font-semibold sm:h-8">
+                <Plus className="size-3.5" />
+                <span>Create call log</span>
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" onClick={clearFilters} className="mt-4 h-9 px-4 text-xs sm:h-8">
+                Clear filters
+              </Button>
+            )}
           </div>
         ) : (
-          <div className="flex-1 overflow-y-auto">
+          <div className="w-full">
             <Table className="min-w-[640px] md:min-w-[750px]">
               <TableHeader>
                 <TableRow className="hover:bg-transparent border-b border-border/70 text-muted-foreground text-xs">
@@ -260,13 +332,22 @@ function CallLogsPage() {
               </TableHeader>
 
               <TableBody>
-                {filteredCalls.map((c) => {
-                  const isOutbound = c.type === "Outbound";
+                {pagedCalls.map((c) => {
+                  const isOutbound = isOutboundCall(c.type);
                   return (
                     <TableRow
                       key={c.name}
                       onClick={() => handleOpenEdit(c)}
-                      className="group cursor-pointer hover:bg-muted/40 transition-colors border-b border-border/50 h-10"
+                      onKeyDown={(event) => {
+                        if (event.target !== event.currentTarget) return;
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          handleOpenEdit(c);
+                        }
+                      }}
+                      tabIndex={0}
+                      aria-label={`Edit call log ${c.name}`}
+                      className="group h-10 cursor-pointer border-b border-border/50 outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {/* ID */}
                       <TableCell className="text-xs font-mono font-medium text-foreground py-2 truncate">
@@ -282,7 +363,7 @@ function CallLogsPage() {
                             <ArrowDownLeft className="size-3.5 text-emerald-500" />
                           )}
                           <span className="font-medium text-foreground">
-                            {c.type || "Outbound"}
+                            {isOutbound ? "Outbound" : "Inbound"}
                           </span>
                         </div>
                       </TableCell>
@@ -355,19 +436,19 @@ function CallLogsPage() {
           </div>
         )}
 
-        {/* Footer Pagination matching CRM Backend */}
-        <div className="border-t border-border px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-y-2 text-xs text-muted-foreground bg-card/20 shrink-0">
-          {/* Page size toggle pills: 20 | 50 | 100 */}
-          <div className="flex items-center gap-1 bg-muted/40 p-0.5 rounded-md border border-border/60">
+        {/* Pagination */}
+        {filteredCalls.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-2 pt-2 text-xs text-muted-foreground">
+          <div className="flex items-center gap-1 rounded-md border border-border/60 bg-muted/40 p-0.5">
             {[20, 50, 100].map((size) => (
               <button
                 key={size}
                 type="button"
-                onClick={() => setPageSize(size)}
+                onClick={() => { setPageSize(size); setPage(1); }}
                 className={cn(
-                  "px-2.5 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer",
+                  "cursor-pointer rounded px-2.5 py-0.5 text-[11px] font-medium transition-colors",
                   pageSize === size
-                    ? "bg-background text-foreground shadow-xs font-semibold"
+                    ? "bg-background font-semibold text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -376,11 +457,37 @@ function CallLogsPage() {
             ))}
           </div>
 
-          {/* Count e.g. "X of Y" */}
-          <div className="text-xs font-medium text-muted-foreground">
-            {filteredCalls.length} of {calls.length}
+          <div className="flex items-center gap-3">
+            <span className="font-medium tabular-nums">
+              {filteredCalls.length === 0
+                ? "0 of 0"
+                : `${(currentPage - 1) * pageSize + 1} - ${Math.min(currentPage * pageSize, filteredCalls.length)} of ${filteredCalls.length}`}
+            </span>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-6 text-muted-foreground hover:text-foreground"
+                disabled={currentPage <= 1}
+                aria-label="Previous page"
+                onClick={() => setPage((value) => Math.max(1, value - 1))}
+              >
+                <ChevronLeft className="size-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-6 text-muted-foreground hover:text-foreground"
+                disabled={currentPage >= pageCount}
+                aria-label="Next page"
+                onClick={() => setPage((value) => value + 1)}
+              >
+                <ChevronRight className="size-3.5" />
+              </Button>
+            </div>
           </div>
         </div>
+        )}
       </div>
 
       {/* Call Log Form Modal */}
@@ -405,6 +512,6 @@ function CallLogsPage() {
           void deleteMutation.mutateAsync(name).finally(() => setDeleteTarget(null));
         }}
       />
-    </div>
+    </Page>
   );
 }

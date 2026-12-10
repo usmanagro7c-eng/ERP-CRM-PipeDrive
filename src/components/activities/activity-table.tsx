@@ -39,7 +39,7 @@ export interface SortState {
 }
 
 interface ActivityTableProps {
-  meta?: FrappeDocTypeMeta;
+  meta?: FrappeDocTypeMeta | undefined;
   rows: Record<string, unknown>[];
   columns?: string[];
   sort: SortState | null;

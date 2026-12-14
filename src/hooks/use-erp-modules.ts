@@ -264,10 +264,10 @@ export function paymentAttachmentsOptions(
   });
 }
 
-export function companyBankAccountsOptions(company: string) {
+export function companyBankAccountsOptions(company: string, linkedAccount?: string) {
   return queryOptions({
-    queryKey: [PAYMENT_ENTRY_ROOT, "company-bank-accounts", company],
-    queryFn: () => erpApi.getCompanyBankAccounts(company),
+    queryKey: [PAYMENT_ENTRY_ROOT, "company-bank-accounts", company, linkedAccount],
+    queryFn: () => erpApi.getCompanyBankAccounts(company, linkedAccount),
     enabled: Boolean(company),
   });
 }

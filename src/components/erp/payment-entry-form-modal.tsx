@@ -165,9 +165,19 @@ export function PaymentEntryFormModal({
       : "";
   const customerReadOnly = isReadOnly || Boolean(accountCustomer);
 
+  const selectedModeAccount = options?.modesOfPayment.find(
+    (mode) => mode.name === values.modeOfPayment,
+  )?.defaultAccounts[values.company];
   const companyAccountsQuery = useQuery({
-    ...companyBankAccountsOptions(values.company),
-    enabled: open && destination === "company" && Boolean(values.company),
+    ...companyBankAccountsOptions(
+      values.company,
+      values.modeOfPayment ? selectedModeAccount : undefined,
+    ),
+    enabled:
+      open &&
+      destination === "company" &&
+      Boolean(values.company) &&
+      (!values.modeOfPayment || Boolean(selectedModeAccount)),
   });
   const thirdPartyAccountsQuery = useQuery({
     ...thirdPartyBankAccountsOptions(),
@@ -180,7 +190,15 @@ export function PaymentEntryFormModal({
         : destination === "third-party"
           ? (thirdPartyAccountsQuery.data ?? [])
           : [];
-    return accountMatch && !accounts.some((account) => account.name === accountMatch.name)
+    const matchesSelectedMode =
+      destination !== "company" ||
+      !values.modeOfPayment ||
+      accountMatch?.account === selectedModeAccount;
+    return (
+      accountMatch &&
+      matchesSelectedMode &&
+      !accounts.some((account) => account.name === accountMatch.name)
+    )
       ? [accountMatch, ...accounts]
       : accounts;
   }, [
@@ -188,6 +206,8 @@ export function PaymentEntryFormModal({
     companyAccountsQuery.data,
     destination,
     thirdPartyAccountsQuery.data,
+    selectedModeAccount,
+    values.modeOfPayment,
   ]);
   const filteredAccountOptions = useMemo(() => {
     const query = accountSearch.trim().toLowerCase();
@@ -205,13 +225,11 @@ export function PaymentEntryFormModal({
   }, [accountOptions, accountSearch]);
 
   const modeChoices = useMemo(() => {
-    const available = (options?.modesOfPayment ?? [])
-      .filter((m) => Boolean(m.defaultAccounts[values.company]))
-      .map((m) => m.name);
+    const available = (options?.modesOfPayment ?? []).map((m) => m.name);
     return values.modeOfPayment && !available.includes(values.modeOfPayment)
       ? [values.modeOfPayment, ...available]
       : available;
-  }, [options?.modesOfPayment, values.company, values.modeOfPayment]);
+  }, [options?.modesOfPayment, values.modeOfPayment]);
 
   const filteredCustomers = useMemo(() => {
     const q = customerSearch.trim().toLowerCase();
@@ -367,6 +385,21 @@ export function PaymentEntryFormModal({
     setAccountSearch("");
   }
 
+  function setModeOfPayment(value: string) {
+    const modeOfPayment = value === "none" ? "" : value;
+    setValues((current) => ({
+      ...current,
+      modeOfPayment,
+      ...(destination === "company" ? { accountNo: "" } : {}),
+    }));
+    if (destination === "company") {
+      setAccountMatch(null);
+      setAccountError("");
+      setAccountPickerOpen(false);
+      setAccountSearch("");
+    }
+  }
+
   function selectBankAccount(accountName: string) {
     if (!destination) return;
     const match = accountOptions.find((account) => account.name === accountName) ?? null;
@@ -464,14 +497,13 @@ export function PaymentEntryFormModal({
     if (
       !values.company ||
       !values.customer ||
-      !values.modeOfPayment ||
       !values.accountNo.trim() ||
       !values.amount.trim() ||
       !values.referenceNo.trim() ||
       !values.referenceDate
     ) {
       setError(
-        "Complete required fields: customer, mode of payment, account number, amount, reference no, reference date.",
+        "Complete required fields: customer, account number, amount, reference no, reference date.",
       );
       return;
     }
@@ -482,7 +514,7 @@ export function PaymentEntryFormModal({
     }
     const mode = options?.modesOfPayment.find((m) => m.name === values.modeOfPayment);
     const modeAccount = mode?.defaultAccounts[values.company];
-    if (!mode || !modeAccount) {
+    if (values.modeOfPayment && (!mode || !modeAccount)) {
       setError(`Select a bank mode of payment set up for ${values.company}.`);
       return;
     }
@@ -500,6 +532,14 @@ export function PaymentEntryFormModal({
         setError(problem);
         return;
       }
+      if (
+        destination === "company" &&
+        modeAccount &&
+        finalMatch.account !== modeAccount
+      ) {
+        setError("Select a company bank account linked to the selected mode of payment.");
+        return;
+      }
 
       const referenceNo = values.referenceNo.trim();
       const postingDate = (record?.posting_date as string | undefined) || today();
@@ -512,7 +552,7 @@ export function PaymentEntryFormModal({
               payment_type: "Receive",
               party_type: "Customer",
               party: values.customer,
-              mode_of_payment: mode.name,
+              mode_of_payment: mode?.name ?? null,
               bank_account: finalMatch.name,
               paid_from: null,
               paid_to: finalMatch.account,
@@ -525,8 +565,8 @@ export function PaymentEntryFormModal({
               doctype: target,
               company: values.company,
               posting_date: postingDate,
-              mode_of_payment: mode.name,
-              account_no: modeAccount,
+              mode_of_payment: mode?.name ?? null,
+              account_no: modeAccount ?? null,
               payment_type_1: "Receive",
               party_type_1: "Customer",
               party_1: values.customer,
@@ -793,16 +833,17 @@ export function PaymentEntryFormModal({
                         </div>
 
                         <div className="space-y-1.5">
-                          <Label>Mode of Payment *</Label>
+                          <Label>Mode of Payment</Label>
                           <Select
-                            value={values.modeOfPayment}
-                            onValueChange={(v) => setField("modeOfPayment", v)}
+                            value={values.modeOfPayment || "none"}
+                            onValueChange={setModeOfPayment}
                             disabled={isReadOnly}
                           >
                             <SelectTrigger>
-                              <SelectValue placeholder="Select mode of payment" />
+                              <SelectValue placeholder="Select mode of payment (optional)" />
                             </SelectTrigger>
                             <SelectContent>
+                              <SelectItem value="none">No mode</SelectItem>
                               {modeChoices.map((m) => (
                                 <SelectItem key={m} value={m}>
                                   {m}

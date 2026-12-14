@@ -762,7 +762,7 @@ export interface PaymentCompanyOption {
   default_currency?: string | null;
 }
 
-export interface BankModeOfPayment {
+export interface PaymentModeOption {
   name: string;
   defaultAccounts: Record<string, string>;
 }
@@ -898,7 +898,7 @@ export interface PaymentFormValues {
 export interface PaymentOptions {
   companies: PaymentCompanyOption[];
   customers: PaymentCustomerOption[];
-  modesOfPayment: BankModeOfPayment[];
+  modesOfPayment: PaymentModeOption[];
   workflows: Partial<Record<PaymentDoctype, PaymentWorkflowConfiguration | null>>;
 }
 
@@ -1157,7 +1157,7 @@ export async function loadPaymentOptions(): Promise<PaymentOptions> {
     ]);
 
   // Fetch full Mode of Payment docs for default accounts table (child table not in list fields reliably)
-  const bankModes: BankModeOfPayment[] = [];
+  const paymentModes: PaymentModeOption[] = [];
   for (const m of modes) {
     if (Number(m?.enabled) === 0) continue;
     try {
@@ -1169,13 +1169,12 @@ export async function loadPaymentOptions(): Promise<PaymentOptions> {
         type?: string;
         accounts?: Array<{ company?: string; default_account?: string }>;
       }>(docPayload);
-      if (doc?.type !== "Bank") continue;
       const defaultAccounts: Record<string, string> = {};
       for (const row of doc?.accounts ?? []) {
         if (row?.company && row?.default_account)
           defaultAccounts[row.company] = row.default_account;
       }
-      bankModes.push({ name: doc.name || m.name, defaultAccounts });
+      paymentModes.push({ name: doc.name || m.name, defaultAccounts });
     } catch {
       // ignore individual mode failures
     }
@@ -1184,7 +1183,7 @@ export async function loadPaymentOptions(): Promise<PaymentOptions> {
   return {
     companies,
     customers,
-    modesOfPayment: bankModes,
+    modesOfPayment: paymentModes,
     workflows: {
       [PAYMENT_ENTRY_DOCTYPE]: paymentEntryWorkflow,
       [PAYMENT_ROUTING_DOCTYPE]: paymentRoutingWorkflow,
@@ -1192,15 +1191,20 @@ export async function loadPaymentOptions(): Promise<PaymentOptions> {
   };
 }
 
-export async function getCompanyBankAccounts(company: string): Promise<BankAccountMatch[]> {
+export async function getCompanyBankAccounts(
+  company: string,
+  linkedAccount?: string,
+): Promise<BankAccountMatch[]> {
   try {
+    const filters: unknown[][] = [
+      ["is_company_account", "=", 1],
+      ["company", "=", company],
+      ["disabled", "=", 0],
+    ];
+    if (linkedAccount) filters.push(["account", "=", linkedAccount]);
     const query = new URLSearchParams({
       fields: JSON.stringify(bankAccountFields()),
-      filters: JSON.stringify([
-        ["is_company_account", "=", 1],
-        ["company", "=", company],
-        ["disabled", "=", 0],
-      ]),
+      filters: JSON.stringify(filters),
       limit_page_length: "500",
       order_by: "bank_account_no asc, account_name asc",
     });

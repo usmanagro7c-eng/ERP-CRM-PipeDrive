@@ -749,7 +749,7 @@ export const paymentDestinations: Array<{
   doctype: PaymentDoctype;
 }> = [
   { value: "company", label: "Payment to Company", doctype: PAYMENT_ENTRY_DOCTYPE },
-  { value: "third-party", label: "Payment to 3rd Party", doctype: PAYMENT_ROUTING_DOCTYPE },
+  { value: "third-party", label: "Payment to 3rd Party", doctype: PAYMENT_ENTRY_DOCTYPE },
 ];
 
 export interface PaymentCustomerOption {
@@ -760,6 +760,10 @@ export interface PaymentCustomerOption {
 export interface PaymentCompanyOption {
   name: string;
   default_currency?: string | null;
+  default_bank_account?: string | null;
+  default_cash_account?: string | null;
+  default_receivable_account?: string | null;
+  default_payable_account?: string | null;
 }
 
 export interface PaymentModeOption {
@@ -824,6 +828,7 @@ export interface PaymentEntryRecord {
   reference_no?: string;
   reference_date?: string;
   bank_account?: string | null;
+  party_bank_account?: string | null;
   remarks?: string;
   status?: string;
   workflow_state?: string;
@@ -921,8 +926,8 @@ export function emptyPaymentForm(): PaymentFormValues {
   };
 }
 
-export function paymentDoctypeFor(destination: Exclude<PaymentDestination, "">): PaymentDoctype {
-  return destination === "company" ? PAYMENT_ENTRY_DOCTYPE : PAYMENT_ROUTING_DOCTYPE;
+export function paymentDoctypeFor(_destination: Exclude<PaymentDestination, "">): PaymentDoctype {
+  return PAYMENT_ENTRY_DOCTYPE;
 }
 
 function bankAccountFields(): string[] {
@@ -1033,6 +1038,10 @@ async function findBankAccount(filters: unknown[][]): Promise<BankAccountMatch |
 export async function getEntryBankAccount(
   record: PaymentEntryRecord,
 ): Promise<BankAccountMatch | null> {
+  if (record.party_bank_account) {
+    const match = await findBankAccount([['name', '=', record.party_bank_account]]);
+    if (match) return match;
+  }
   if (record.bank_account) {
     const match = await findBankAccount([["name", "=", record.bank_account]]);
     if (match) return match;
@@ -1141,9 +1150,14 @@ export function paymentDocumentStatus(
 export async function loadPaymentOptions(): Promise<PaymentOptions> {
   const [companies, customers, modes, paymentEntryWorkflow, paymentRoutingWorkflow] =
     await Promise.all([
-      getAllResourcePages<PaymentCompanyOption>("Company", ["name", "default_currency"]).catch(
-        () => [],
-      ),
+      getAllResourcePages<PaymentCompanyOption>("Company", [
+        "name",
+        "default_currency",
+        "default_bank_account",
+        "default_cash_account",
+        "default_receivable_account",
+        "default_payable_account",
+      ]).catch(() => []),
       getAllResourcePages<PaymentCustomerOption>("Customer", ["name", "customer_name"]).catch(
         () => [],
       ),
@@ -1216,11 +1230,14 @@ export async function getCompanyBankAccounts(
   }
 }
 
-export async function getThirdPartyBankAccounts(): Promise<BankAccountMatch[]> {
+export async function getThirdPartyBankAccounts(customer: string): Promise<BankAccountMatch[]> {
+  if (!customer) return [];
   try {
     return await getAllResourcePages<BankAccountMatch>("Bank Account", bankAccountFields(), [
       ["is_company_account", "=", 0],
       ["disabled", "=", 0],
+      ["party_type", "=", "Customer"],
+      ["party", "=", customer],
     ]);
   } catch {
     return [];

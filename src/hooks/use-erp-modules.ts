@@ -272,11 +272,12 @@ export function companyBankAccountsOptions(company: string, linkedAccount?: stri
   });
 }
 
-export function thirdPartyBankAccountsOptions() {
+export function thirdPartyBankAccountsOptions(customer: string) {
   return queryOptions({
-    queryKey: [PAYMENT_ENTRY_ROOT, "third-party-bank-accounts"],
-    queryFn: () => erpApi.getThirdPartyBankAccounts(),
+    queryKey: [PAYMENT_ENTRY_ROOT, "third-party-bank-accounts", customer],
+    queryFn: () => erpApi.getThirdPartyBankAccounts(customer),
     staleTime: 5 * 60 * 1000,
+    enabled: Boolean(customer),
   });
 }
 

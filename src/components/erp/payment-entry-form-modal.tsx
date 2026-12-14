@@ -86,7 +86,7 @@ function valuesFromRecord(
   if (doctype === "Payment Entry") {
     const e = record as PaymentEntryRecord;
     return {
-      destination: "company",
+      destination: e.payment_type === "Pay" ? "third-party" : "company",
       company: e.company || "",
       customer: e.party || "",
       customerName: e.party_name || customerName(e.party || ""),
@@ -180,8 +180,8 @@ export function PaymentEntryFormModal({
       (!values.modeOfPayment || Boolean(selectedModeAccount)),
   });
   const thirdPartyAccountsQuery = useQuery({
-    ...thirdPartyBankAccountsOptions(),
-    enabled: open && destination === "third-party",
+    ...thirdPartyBankAccountsOptions(values.customer),
+    enabled: open && destination === "third-party" && Boolean(values.customer),
   });
   const accountOptions = useMemo(() => {
     const accounts =
@@ -194,9 +194,13 @@ export function PaymentEntryFormModal({
       destination !== "company" ||
       !values.modeOfPayment ||
       accountMatch?.account === selectedModeAccount;
+    const matchesSelectedCustomer =
+      destination !== "third-party" ||
+      (accountMatch?.party_type === "Customer" && accountMatch.party === values.customer);
     return (
       accountMatch &&
       matchesSelectedMode &&
+      matchesSelectedCustomer &&
       !accounts.some((account) => account.name === accountMatch.name)
     )
       ? [accountMatch, ...accounts]
@@ -208,6 +212,7 @@ export function PaymentEntryFormModal({
     thirdPartyAccountsQuery.data,
     selectedModeAccount,
     values.modeOfPayment,
+    values.customer,
   ]);
   const filteredAccountOptions = useMemo(() => {
     const query = accountSearch.trim().toLowerCase();
@@ -493,7 +498,8 @@ export function PaymentEntryFormModal({
       setError("Select Payment Destination.");
       return;
     }
-    const target = erpApi.paymentDoctypeFor(destination);
+    const target =
+      record && recordDoctype ? recordDoctype : erpApi.paymentDoctypeFor(destination);
     if (
       !values.company ||
       !values.customer ||
@@ -533,6 +539,13 @@ export function PaymentEntryFormModal({
         return;
       }
       if (
+        destination === "third-party" &&
+        (finalMatch.party_type !== "Customer" || finalMatch.party !== values.customer)
+      ) {
+        setError("Select a third-party account linked to the selected customer.");
+        return;
+      }
+      if (
         destination === "company" &&
         modeAccount &&
         finalMatch.account !== modeAccount
@@ -541,27 +554,29 @@ export function PaymentEntryFormModal({
         return;
       }
 
+      const companyDefaults = options?.companies.find((company) => company.name === values.company);
+      const paidFrom =
+        modeAccount || companyDefaults?.default_bank_account || companyDefaults?.default_cash_account;
+      const paidTo =
+        finalMatch.party_type === "Supplier"
+          ? companyDefaults?.default_payable_account
+          : finalMatch.party_type === "Customer"
+            ? companyDefaults?.default_receivable_account
+            : undefined;
+      if (target === "Payment Entry" && destination === "third-party" && !paidFrom) {
+        setError("Select a mode of payment or configure a default company bank/cash account.");
+        return;
+      }
+      if (target === "Payment Entry" && destination === "third-party" && !paidTo) {
+        setError("Configure the company's payable or receivable account for this third-party party.");
+        return;
+      }
+
       const referenceNo = values.referenceNo.trim();
       const postingDate = (record?.posting_date as string | undefined) || today();
       const document: Record<string, unknown> =
-        target === "Payment Entry"
+        target === "Payment Routing"
           ? {
-              doctype: target,
-              company: values.company,
-              posting_date: postingDate,
-              payment_type: "Receive",
-              party_type: "Customer",
-              party: values.customer,
-              mode_of_payment: mode?.name ?? null,
-              bank_account: finalMatch.name,
-              paid_from: null,
-              paid_to: finalMatch.account,
-              paid_amount: amount,
-              received_amount: amount,
-              reference_no: referenceNo,
-              reference_date: values.referenceDate,
-            }
-          : {
               doctype: target,
               company: values.company,
               posting_date: postingDate,
@@ -589,6 +604,39 @@ export function PaymentEntryFormModal({
               reference_date_1: values.referenceDate,
               reference_no_2: referenceNo,
               reference_date_2: values.referenceDate,
+            }
+          : destination === "third-party"
+            ? {
+                doctype: erpApi.PAYMENT_ENTRY_DOCTYPE,
+                company: values.company,
+                posting_date: postingDate,
+                payment_type: "Pay",
+                party_type: "Customer",
+                party: values.customer,
+                mode_of_payment: mode?.name ?? null,
+                party_bank_account: finalMatch.name,
+                paid_from: paidFrom,
+                paid_to: paidTo,
+                paid_amount: amount,
+                received_amount: amount,
+                reference_no: referenceNo,
+                reference_date: values.referenceDate,
+              }
+            : {
+              doctype: target,
+              company: values.company,
+              posting_date: postingDate,
+              payment_type: "Receive",
+              party_type: "Customer",
+              party: values.customer,
+              mode_of_payment: mode?.name ?? null,
+              bank_account: finalMatch.name,
+              paid_from: null,
+              paid_to: finalMatch.account,
+              paid_amount: amount,
+              received_amount: amount,
+              reference_no: referenceNo,
+              reference_date: values.referenceDate,
             };
 
       let saved = await saveMutation.mutateAsync({
@@ -813,7 +861,16 @@ export function PaymentEntryFormModal({
                                             ...cur,
                                             customer: c.name,
                                             customerName: c.customer_name || c.name,
+                                            ...(destination === "third-party"
+                                              ? { accountNo: "" }
+                                              : {}),
                                           }));
+                                          if (destination === "third-party") {
+                                            setAccountMatch(null);
+                                            setAccountError("");
+                                            setAccountPickerOpen(false);
+                                            setAccountSearch("");
+                                          }
                                           setCustomerOpen(false);
                                           setCustomerSearch("");
                                         }}
@@ -877,7 +934,8 @@ export function PaymentEntryFormModal({
                                 disabled={
                                   isReadOnly ||
                                   !destination ||
-                                  (destination === "company" && !values.company)
+                                  (destination === "company" && !values.company) ||
+                                  (destination === "third-party" && !values.customer)
                                 }
                                 className="w-full justify-between font-normal"
                               >
@@ -890,7 +948,9 @@ export function PaymentEntryFormModal({
                                           thirdPartyAccountsQuery.isLoading) &&
                                         destination === "third-party"
                                       ? "Loading accounts..."
-                                      : "Select account number"}
+                                      : destination === "third-party" && !values.customer
+                                        ? "Select customer first"
+                                        : "Select account number"}
                                 </span>
                                 <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
                               </Button>

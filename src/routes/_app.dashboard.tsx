@@ -313,7 +313,7 @@ function DashboardPage() {
 
               {/* Row 5: Lost Deal Reasons */}
               {lostDealReasonsWidget?.data && (
-                <div className="lg:col-span-2">
+                <div>
                   <DashboardBarChart
                     data={lostDealReasonsWidget.data as unknown as DashboardAxisChartData}
                   />

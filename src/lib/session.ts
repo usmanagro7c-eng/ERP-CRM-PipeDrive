@@ -35,8 +35,12 @@ export interface Pending2FAPayload {
   tmpId: string;
   /** Username/email entered by user (for UX only). */
   usr: string;
+  /** Password kept encrypted in short-lived pending cookie so CRM 2FA can be completed too. */
+  pwd?: string;
   /** Optional CRM sid captured during password step (best-effort). */
   crmSid?: string;
+  /** Optional CRM 2FA tmp_id if CRM also requires OTP. */
+  crmTmpId?: string;
   /** Expiry, unix seconds. */
   exp: number;
 }
@@ -207,7 +211,9 @@ export async function verifyPending2FA(
   return {
     tmpId: payload.tmpId,
     usr: payload.usr,
+    ...(typeof payload.pwd === "string" && payload.pwd ? { pwd: payload.pwd } : {}),
     ...(typeof payload.crmSid === "string" && payload.crmSid ? { crmSid: payload.crmSid } : {}),
+    ...(typeof payload.crmTmpId === "string" && payload.crmTmpId ? { crmTmpId: payload.crmTmpId } : {}),
     exp: payload.exp,
   };
 }

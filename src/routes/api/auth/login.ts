@@ -181,7 +181,9 @@ async function login(request: Request): Promise<Response> {
         : undefined;
 
     // Best-effort CRM sid capture while we still have the password.
+    // If CRM also has 2FA enabled, capture its tmp_id so we can verify the same OTP later.
     let crmSid: string | undefined;
+    let crmTmpId: string | undefined;
     const crmBase = frappeBaseUrl();
     if (crmBase) {
       try {
@@ -191,10 +193,17 @@ async function login(request: Request): Promise<Response> {
           body: JSON.stringify({ usr, pwd }),
           signal: AbortSignal.timeout(15_000),
         });
-        if (crmLogin.ok) {
-          const crmCookie = crmLogin.headers.get("set-cookie") ?? "";
-          const sid = /(?:^|[,\s])sid=([^;,\s]+)/.exec(crmCookie)?.[1];
-          if (sid && sid !== "Guest") crmSid = sid;
+        const crmCookie = crmLogin.headers.get("set-cookie") ?? "";
+        const sid = /(?:^|[,\s])sid=([^;,\s]+)/.exec(crmCookie)?.[1];
+        if (sid && sid !== "Guest") {
+          crmSid = sid;
+        } else if (crmLogin.ok) {
+          const crmPayload = (await crmLogin.clone().json().catch(() => ({}))) as Record<string, unknown>;
+          const crmVerification = crmPayload["verification"];
+          const crmRespTmpId = typeof crmPayload["tmp_id"] === "string" ? crmPayload["tmp_id"] : "";
+          if (crmRespTmpId && crmVerification && typeof crmVerification === "object" && crmPayload["message"] !== "Logged In") {
+            crmTmpId = crmRespTmpId;
+          }
         }
       } catch {
         // ignore - CRM sid is best-effort
@@ -205,7 +214,9 @@ async function login(request: Request): Promise<Response> {
       {
         tmpId: responseTmpId,
         usr,
+        ...(pwd ? { pwd } : {}),
         ...(crmSid ? { crmSid } : {}),
+        ...(crmTmpId ? { crmTmpId } : {}),
         exp: Math.floor(Date.now() / 1000) + PENDING_2FA_TTL_SECONDS,
       },
       secret,
@@ -321,18 +332,51 @@ async function login(request: Request): Promise<Response> {
   let crmSid: string | undefined = pending2fa?.crmSid;
   if (!crmSid) {
     const crmBase = frappeBaseUrl();
-    if (crmBase && !isOtpStep) {
+    if (crmBase) {
       try {
-        const crmLogin = await fetch(`${crmBase}/api/method/login`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({ usr, pwd }),
-          signal: AbortSignal.timeout(15_000),
-        });
-        if (crmLogin.ok) {
+        if (!isOtpStep) {
+          const crmLogin = await fetch(`${crmBase}/api/method/login`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ usr, pwd }),
+            signal: AbortSignal.timeout(15_000),
+          });
+          if (crmLogin.ok) {
+            const crmCookie = crmLogin.headers.get("set-cookie") ?? "";
+            const sid = /(?:^|[,\s])sid=([^;,\s]+)/.exec(crmCookie)?.[1];
+            if (sid && sid !== "Guest") crmSid = sid;
+          }
+        } else if (pending2fa?.pwd) {
+          // Password step captured no CRM sid (CRM may require 2FA too). Reuse pending creds.
+          const crmLogin = await fetch(`${crmBase}/api/method/login`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ usr: pending2fa.usr, pwd: pending2fa.pwd }),
+            signal: AbortSignal.timeout(15_000),
+          });
           const crmCookie = crmLogin.headers.get("set-cookie") ?? "";
-          const sid = /(?:^|[,\s])sid=([^;,\s]+)/.exec(crmCookie)?.[1];
-          if (sid && sid !== "Guest") crmSid = sid;
+          let sid = /(?:^|[,\s])sid=([^;,\s]+)/.exec(crmCookie)?.[1];
+          if (sid && sid !== "Guest") {
+            crmSid = sid;
+          } else if (crmLogin.ok) {
+            const crmPayload = (await crmLogin.clone().json().catch(() => ({}))) as Record<string, unknown>;
+            const crmTmp = pending2fa.crmTmpId || (typeof crmPayload["tmp_id"] === "string" ? crmPayload["tmp_id"] : "");
+            const crmNeeds2FA = Boolean(crmTmp) && crmPayload["message"] !== "Logged In";
+            if (crmNeeds2FA && crmTmp) {
+              // Try same OTP against CRM 2FA.
+              const crmOtpRes = await fetch(`${crmBase}/api/method/login`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Accept: "application/json" },
+                body: JSON.stringify({ otp, tmp_id: crmTmp }),
+                signal: AbortSignal.timeout(15_000),
+              });
+              if (crmOtpRes.ok) {
+                const otpCookie = crmOtpRes.headers.get("set-cookie") ?? "";
+                sid = /(?:^|[,\s])sid=([^;,\s]+)/.exec(otpCookie)?.[1];
+                if (sid && sid !== "Guest") crmSid = sid;
+              }
+            }
+          }
         }
       } catch {
         // CRM session unavailable; CRM requests will be denied with a clear error.

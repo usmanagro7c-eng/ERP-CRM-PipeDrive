@@ -8,6 +8,7 @@ import {
   createMemoryAttemptStore,
   loginAttemptKey,
   resetMemoryAttemptStore,
+  resolveApiRateLimiter,
   resolveLoginRateLimiter,
   type KvNamespaceLike,
 } from "@/lib/login-rate-limit";
@@ -37,7 +38,7 @@ describe("login attempt key", () => {
 });
 
 describe("clientIp", () => {
-  it("prefers the cloudflare header, then x-forwarded-for", () => {
+  it("prefers the cloudflare header and only trusts forwarding headers when enabled", () => {
     const cf = new Request("https://app.example.com/api/auth/login", {
       headers: { "cf-connecting-ip": "9.9.9.9", "x-forwarded-for": "8.8.8.8, 7.7.7.7" },
     });
@@ -46,7 +47,10 @@ describe("clientIp", () => {
     const forwarded = new Request("https://app.example.com/api/auth/login", {
       headers: { "x-forwarded-for": "8.8.8.8, 7.7.7.7" },
     });
+    expect(clientIp(forwarded)).toBe("unknown");
+    process.env["TRUST_PROXY_HEADERS"] = "true";
     expect(clientIp(forwarded)).toBe("8.8.8.8");
+    delete process.env["TRUST_PROXY_HEADERS"];
 
     expect(clientIp(new Request("https://app.example.com/api/auth/login"))).toBe("unknown");
   });
@@ -110,6 +114,25 @@ describe("KV attempt store", () => {
     kv.store.set("login-fail:broken", "not json");
     const store = createKvAttemptStore(kv);
     expect(await store.read("broken")).toBeNull();
+  });
+});
+
+describe("API rate limiter", () => {
+  it("uses a configured Cloudflare binding", async () => {
+    resetCloudflareEnv();
+    let allowed = true;
+    registerCloudflareEnv({
+      API_RATE_LIMITER: {
+        async limit() {
+          return { success: allowed };
+        },
+      },
+    });
+    const limiter = resolveApiRateLimiter();
+    expect((await limiter.check("api-key")).blocked).toBe(false);
+    allowed = false;
+    expect((await limiter.check("api-key")).blocked).toBe(true);
+    resetCloudflareEnv();
   });
 });
 

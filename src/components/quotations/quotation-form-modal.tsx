@@ -337,6 +337,8 @@ export function QuotationFormModal({
   const wasOpenRef = useRef(false);
   const dealSyncedRef = useRef(false);
   const savedDraftNameRef = useRef<string | null>(null);
+  const prevCurrencyRef = useRef<string>("");
+  const prevConversionRateRef = useRef<number>(1);
 
   // Initialize or reset form state when modal opens
   useEffect(() => {
@@ -344,6 +346,8 @@ export function QuotationFormModal({
       wasOpenRef.current = false;
       dealSyncedRef.current = false;
       savedDraftNameRef.current = null;
+      prevCurrencyRef.current = "";
+      prevConversionRateRef.current = 1;
       return;
     }
 
@@ -374,10 +378,11 @@ export function QuotationFormModal({
           setIncoterm(qIncoterm);
           setNamedPlace(qNamedPlace);
         }
-        setConversionRate(
-          String(activeQuotation.conversion_rate ?? (qCurrency === companyCurrency ? 1 : "")),
-        );
+        const initRate = Number(activeQuotation.conversion_rate ?? (qCurrency === companyCurrency ? 1 : 1));
+        setConversionRate(String(activeQuotation.conversion_rate ?? (qCurrency === companyCurrency ? 1 : "")));
         setRateManuallyEdited(true);
+        prevCurrencyRef.current = qCurrency;
+        prevConversionRateRef.current = Number.isFinite(initRate) && initRate > 0 ? initRate : 1;
       } else {
         const defaultParty =
           initialValues?.party_name ||
@@ -406,6 +411,8 @@ export function QuotationFormModal({
         setNamedPlace(initNamedPlace);
         setConversionRate(initCurrency === companyCurrency ? "1" : "");
         setRateManuallyEdited(false);
+        prevCurrencyRef.current = initCurrency;
+        prevConversionRateRef.current = initCurrency === companyCurrency ? 1 : 1;
       }
     }
 
@@ -473,6 +480,41 @@ export function QuotationFormModal({
       setConversionRate(String(fetchedRate));
     }
   }, [fetchedRate, currency, companyCurrency, rateManuallyEdited]);
+
+  // When currency changes, convert item rates so company-currency/base amounts remain consistent.
+  useEffect(() => {
+    const prevCurrency = prevCurrencyRef.current;
+    if (!open) return;
+    if (!prevCurrency || prevCurrency === currency) return;
+
+    const oldRate = prevConversionRateRef.current;
+    const newRate =
+      currency === companyCurrency
+        ? 1
+        : fetchedRate != null && Number.isFinite(fetchedRate)
+          ? Number(fetchedRate)
+          : NaN;
+
+    if (!Number.isFinite(oldRate) || oldRate <= 0) return;
+    if (!Number.isFinite(newRate) || newRate <= 0) return;
+
+    setItems((prev) =>
+      prev.map((it) => {
+        const qty = Number(it.qty) || 0;
+        const rate = Number(it.rate) || 0;
+        const baseRate = rate * oldRate;
+        const convertedRate = baseRate / newRate;
+        return {
+          ...it,
+          rate: Number(convertedRate.toFixed(6)),
+          amount: Number((qty * convertedRate).toFixed(2)),
+        };
+      }),
+    );
+
+    prevCurrencyRef.current = currency;
+    prevConversionRateRef.current = newRate;
+  }, [currency, fetchedRate, companyCurrency, open]);
 
   const grandTotal = useMemo(() => {
     return items.reduce(

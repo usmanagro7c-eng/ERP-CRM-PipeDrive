@@ -18,9 +18,11 @@ import {
   buildPending2FACookie,
   buildSessionCookie,
   clearPending2FACookie,
+  createSessionId,
   isSameOrigin,
   isSecureRequest,
   parseCookies,
+  registerSession,
   signPending2FA,
   signSession,
   verifyPending2FA,
@@ -149,13 +151,15 @@ async function login(request: Request): Promise<Response> {
     if (loginResponse.status === 523) {
       return jsonResponse(
         {
-          error:
-            "Backend ERP/CRM server is currently unreachable (Cloudflare 523). Please check if your backend server is online.",
+          error: "The sign-in service is temporarily unavailable. Please try again.",
         },
         502,
       );
     }
-    return jsonResponse({ error: `Login failed (${loginResponse.status})` }, 502);
+    return jsonResponse(
+      { error: "Login service is temporarily unavailable. Please try again." },
+      502,
+    );
   }
 
   // Frappe 2FA: password accepted but OTP required. Do not mint a session yet.
@@ -198,10 +202,18 @@ async function login(request: Request): Promise<Response> {
         if (sid && sid !== "Guest") {
           crmSid = sid;
         } else if (crmLogin.ok) {
-          const crmPayload = (await crmLogin.clone().json().catch(() => ({}))) as Record<string, unknown>;
+          const crmPayload = (await crmLogin
+            .clone()
+            .json()
+            .catch(() => ({}))) as Record<string, unknown>;
           const crmVerification = crmPayload["verification"];
           const crmRespTmpId = typeof crmPayload["tmp_id"] === "string" ? crmPayload["tmp_id"] : "";
-          if (crmRespTmpId && crmVerification && typeof crmVerification === "object" && crmPayload["message"] !== "Logged In") {
+          if (
+            crmRespTmpId &&
+            crmVerification &&
+            typeof crmVerification === "object" &&
+            crmPayload["message"] !== "Logged In"
+          ) {
             crmTmpId = crmRespTmpId;
           }
         }
@@ -214,7 +226,6 @@ async function login(request: Request): Promise<Response> {
       {
         tmpId: responseTmpId,
         usr,
-        ...(pwd ? { pwd } : {}),
         ...(crmSid ? { crmSid } : {}),
         ...(crmTmpId ? { crmTmpId } : {}),
         exp: Math.floor(Date.now() / 1000) + PENDING_2FA_TTL_SECONDS,
@@ -346,36 +357,18 @@ async function login(request: Request): Promise<Response> {
             const sid = /(?:^|[,\s])sid=([^;,\s]+)/.exec(crmCookie)?.[1];
             if (sid && sid !== "Guest") crmSid = sid;
           }
-        } else if (pending2fa?.pwd) {
-          // Password step captured no CRM sid (CRM may require 2FA too). Reuse pending creds.
-          const crmLogin = await fetch(`${crmBase}/api/method/login`, {
+        } else if (pending2fa?.crmTmpId) {
+          // CRM may require 2FA too. Reuse only the CRM tmp_id, never the ERP password.
+          const crmOtpRes = await fetch(`${crmBase}/api/method/login`, {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify({ usr: pending2fa.usr, pwd: pending2fa.pwd }),
+            body: JSON.stringify({ otp, tmp_id: pending2fa.crmTmpId }),
             signal: AbortSignal.timeout(15_000),
           });
-          const crmCookie = crmLogin.headers.get("set-cookie") ?? "";
-          let sid = /(?:^|[,\s])sid=([^;,\s]+)/.exec(crmCookie)?.[1];
-          if (sid && sid !== "Guest") {
-            crmSid = sid;
-          } else if (crmLogin.ok) {
-            const crmPayload = (await crmLogin.clone().json().catch(() => ({}))) as Record<string, unknown>;
-            const crmTmp = pending2fa.crmTmpId || (typeof crmPayload["tmp_id"] === "string" ? crmPayload["tmp_id"] : "");
-            const crmNeeds2FA = Boolean(crmTmp) && crmPayload["message"] !== "Logged In";
-            if (crmNeeds2FA && crmTmp) {
-              // Try same OTP against CRM 2FA.
-              const crmOtpRes = await fetch(`${crmBase}/api/method/login`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json", Accept: "application/json" },
-                body: JSON.stringify({ otp, tmp_id: crmTmp }),
-                signal: AbortSignal.timeout(15_000),
-              });
-              if (crmOtpRes.ok) {
-                const otpCookie = crmOtpRes.headers.get("set-cookie") ?? "";
-                sid = /(?:^|[,\s])sid=([^;,\s]+)/.exec(otpCookie)?.[1];
-                if (sid && sid !== "Guest") crmSid = sid;
-              }
-            }
+          if (crmOtpRes.ok) {
+            const otpCookie = crmOtpRes.headers.get("set-cookie") ?? "";
+            const sid = /(?:^|[,\s])sid=([^;,\s]+)/.exec(otpCookie)?.[1];
+            if (sid && sid !== "Guest") crmSid = sid;
           }
         }
       } catch {
@@ -394,9 +387,13 @@ async function login(request: Request): Promise<Response> {
 
   const isSystemUser = isSystemUserRoles(roles);
   const isDedicatedSystem = isDedicatedSystemUser(roles);
+  const now = Math.floor(Date.now() / 1000);
+  const jti = createSessionId();
 
   const token = await signSession(
     {
+      jti,
+      iat: now,
       u: userId,
       n: fullName,
       roles,
@@ -404,15 +401,34 @@ async function login(request: Request): Promise<Response> {
       isDedicatedSystem,
       ...(erpSid && erpSid !== "Guest" ? { erpSid } : {}),
       ...(crmSid ? { crmSid } : {}),
-      exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
+      exp: now + SESSION_TTL_SECONDS,
     },
     secret,
   );
+  await registerSession({
+    jti,
+    iat: now,
+    u: userId,
+    n: fullName,
+    roles,
+    isSystemUser,
+    isDedicatedSystem,
+    ...(erpSid && erpSid !== "Guest" ? { erpSid } : {}),
+    ...(crmSid ? { crmSid } : {}),
+    exp: now + SESSION_TTL_SECONDS,
+  });
   const response = jsonResponse(
-    { user: userId, name: fullName, roles, isSystemUser, isDedicatedSystem },
+    {
+      user: userId,
+      name: fullName,
+      roles,
+      isSystemUser,
+      isDedicatedSystem,
+      crmLinked: Boolean(crmSid),
+      ...(crmSid ? {} : { warning: "ERP login succeeded, but CRM session could not be linked." }),
+    },
     200,
   );
-  // Set only session cookie here. Multiple Set-Cookie headers can be dropped by the dev SSR layer.
   response.headers.append(
     "Set-Cookie",
     buildSessionCookie(token, {

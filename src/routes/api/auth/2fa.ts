@@ -1,7 +1,9 @@
 ﻿import { createFileRoute } from "@tanstack/react-router";
 
 import { ensureCloudflareEnv } from "@/lib/cloudflare-bindings";
+import { clientIp, loginAttemptKey, resolveLoginRateLimiter } from "@/lib/login-rate-limit";
 import { erpnextBaseUrl, getSession, isSystemUserRoles, jsonResponse } from "@/lib/server-auth";
+import { isSameOrigin } from "@/lib/session";
 
 type SystemSettings2FA = {
   enable_two_factor_auth?: number;
@@ -80,10 +82,22 @@ async function get2FAStatus(request: Request): Promise<Response> {
 
 async function post2FAAction(request: Request): Promise<Response> {
   await ensureCloudflareEnv();
+  if (!isSameOrigin(request)) return jsonResponse({ error: "Cross-site request blocked" }, 403);
+  if (!request.headers.get("content-type")?.includes("application/json"))
+    return jsonResponse({ error: "Content-Type must be application/json" }, 415);
   const session = await getSession(request);
   if (!session) return jsonResponse({ error: "Not authenticated" }, 401);
   if (!session.erpSid)
     return jsonResponse({ error: "ERP session missing. Please sign in again." }, 401);
+
+  const limiter = resolveLoginRateLimiter();
+  const attemptKey = loginAttemptKey(clientIp(request), `2fa-reset:${session.u}`);
+  const before = await limiter.check(attemptKey);
+  if (before.blocked) {
+    return jsonResponse({ error: "Too many OTP reset requests. Try again later." }, 429, {
+      "Retry-After": String(before.retryAfterSeconds),
+    });
+  }
 
   let body: { action?: unknown; user?: unknown } = {};
   try {
@@ -115,14 +129,19 @@ async function post2FAAction(request: Request): Promise<Response> {
 
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
-      const serverMessages = data["_server_messages"];
-      const message =
-        (typeof serverMessages === "string" && serverMessages) ||
-        (typeof data["message"] === "string" && data["message"]) ||
-        (typeof data["exc_type"] === "string" && data["exc_type"]) ||
-        `Reset failed (${res.status})`;
-      return jsonResponse({ error: String(message).slice(0, 500) }, res.status);
+      void data;
+      const after = await limiter.recordFailure(attemptKey);
+      if (after.blocked) {
+        return jsonResponse({ error: "Too many OTP reset requests. Try again later." }, 429, {
+          "Retry-After": String(after.retryAfterSeconds),
+        });
+      }
+      return jsonResponse(
+        { error: "Could not reset the OTP secret. Please try again." },
+        res.status >= 500 ? 502 : res.status,
+      );
     }
+    await limiter.reset(attemptKey);
 
     return jsonResponse({
       ok: true,

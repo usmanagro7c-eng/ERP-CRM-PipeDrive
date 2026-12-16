@@ -412,6 +412,7 @@ async function login(request: Request): Promise<Response> {
     { user: userId, name: fullName, roles, isSystemUser, isDedicatedSystem },
     200,
   );
+  // Set only session cookie here. Multiple Set-Cookie headers can be dropped by the dev SSR layer.
   response.headers.append(
     "Set-Cookie",
     buildSessionCookie(token, {
@@ -419,7 +420,6 @@ async function login(request: Request): Promise<Response> {
       secure: isSecureRequest(request),
     }),
   );
-  response.headers.append("Set-Cookie", clearPending2FACookie(isSecureRequest(request)));
   return response;
 }
 

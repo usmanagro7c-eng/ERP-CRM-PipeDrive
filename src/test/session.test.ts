@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 
+import { registerCloudflareEnv, resetCloudflareEnv } from "@/lib/cloudflare-bindings";
 import { isDedicatedSystemUser, isSystemUserRoles } from "@/lib/server-auth";
 import {
   buildSessionCookie,
+  isSessionActive,
   isSameOrigin,
   parseCookies,
+  registerSession,
+  revokeSession,
+  signPending2FA,
   signSession,
+  verifyPending2FA,
   verifySession,
 } from "@/lib/session";
 
@@ -36,6 +42,39 @@ describe("session cookie", () => {
     });
   });
 
+  it("stores only non-password pending 2FA state", async () => {
+    const exp = now + 300;
+    const token = await signPending2FA(
+      { tmpId: "tmp-1", usr: "admin@agrovisions.pk", exp },
+      secret,
+    );
+    const payload = await verifyPending2FA(token, secret, now);
+    expect(payload).toEqual({ tmpId: "tmp-1", usr: "admin@agrovisions.pk", exp });
+  });
+
+  it("revokes a registered session id", async () => {
+    const store = new Map<string, string>();
+    registerCloudflareEnv({
+      SESSION_KV: {
+        async get(key: string) {
+          return store.get(key) ?? null;
+        },
+        async put(key: string, value: string) {
+          store.set(key, value);
+        },
+        async delete(key: string) {
+          store.delete(key);
+        },
+      },
+    });
+    const payload = { jti: "session-1", u: "a@b.com", n: "A", exp: now + 60 };
+    await registerSession(payload);
+    expect(await isSessionActive(payload)).toBe(true);
+    await revokeSession("session-1");
+    expect(await isSessionActive(payload)).toBe(false);
+    resetCloudflareEnv();
+  });
+
   it("rejects expired, tampered and wrong-secret tokens", async () => {
     const token = await signSession({ u: "a@b.com", n: "A", exp: now + 60 }, secret);
     expect(await verifySession(token, secret, now + 61)).toBeNull();
@@ -57,6 +96,7 @@ describe("session cookie", () => {
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("SameSite=Lax");
     expect(cookie).toContain("Secure");
+    expect(cookie).toContain("agrocrm_session=");
     expect(parseCookies("a=1; agrocrm_session=abc%2E; b=2")).toMatchObject({
       agrocrm_session: "abc.",
     });
@@ -73,6 +113,8 @@ describe("session cookie", () => {
     });
     expect(isSameOrigin(same)).toBe(true);
     expect(isSameOrigin(other)).toBe(false);
+    const missing = new Request("https://app.example.com/api/x", { method: "POST" });
+    expect(isSameOrigin(missing)).toBe(true);
   });
 
   it("accurately classifies system user and dedicated system user roles", () => {

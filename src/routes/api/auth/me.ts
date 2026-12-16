@@ -58,7 +58,7 @@ export const Route = createFileRoute("/api/auth/me")({
                   const rawRoles = doc.data?.roles;
                   if (Array.isArray(rawRoles)) {
                     roles = rawRoles
-                      .map((r) => (typeof r === "string" ? r : r.role ?? ""))
+                      .map((r) => (typeof r === "string" ? r : (r.role ?? "")))
                       .filter(Boolean);
                     isSystemUser = isSystemUserRoles(roles);
                     isDedicatedSystem = isDedicatedSystemUser(roles);
@@ -81,6 +81,8 @@ export const Route = createFileRoute("/api/auth/me")({
             try {
               const token = await signSession(
                 {
+                  ...(session.jti ? { jti: session.jti } : {}),
+                  ...(session.iat ? { iat: session.iat } : {}),
                   u: session.u,
                   n: session.n,
                   roles,

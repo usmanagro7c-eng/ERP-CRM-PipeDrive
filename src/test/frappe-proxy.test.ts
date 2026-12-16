@@ -303,7 +303,16 @@ describe("isErpNextRequest", () => {
   });
 
   it("allows read-only GET on Sales Order supporting DocTypes and blocks writes", () => {
-    for (const dt of ["Employee", "Payment Term", "Item Price", "Sales Invoice", "Address", "Warehouse", "Bank Account", "Mode of Payment"]) {
+    for (const dt of [
+      "Employee",
+      "Payment Term",
+      "Item Price",
+      "Sales Invoice",
+      "Address",
+      "Warehouse",
+      "Bank Account",
+      "Mode of Payment",
+    ]) {
       expect(classifyRequest("GET", `api/resource/${dt}`, none)?.kind).toBe("org-read");
       expect(classifyRequest("POST", `api/resource/${dt}`, none)).toBeNull();
       expect(classifyRequest("PUT", `api/resource/${dt}/TEST-1`, none)).toBeNull();
@@ -315,16 +324,25 @@ describe("isErpNextRequest", () => {
       expect(isErpNextRequest(`api/resource/${dt}`)).toBe(true);
     }
     expect(classifyRequest("GET", "api/resource/Customer/Acme", none)?.kind).toBe("org-read");
-    expect(classifyRequest("POST", "api/method/frappe.client.submit", none)?.kind).toBe("org-write");
-    expect(classifyRequest("POST", "api/method/frappe.model.workflow.get_transitions", none)?.kind).toBe("org-write");
-    expect(classifyRequest("POST", "api/method/frappe.model.workflow.apply_workflow", none)?.kind).toBe("org-write");
-    expect(classifyRequest("POST", "api/method/frappe.desk.form.assign_to.add", none)?.kind).toBe("org-write");
+    expect(classifyRequest("POST", "api/method/frappe.client.submit", none)?.kind).toBe(
+      "org-write",
+    );
+    expect(
+      classifyRequest("POST", "api/method/frappe.model.workflow.get_transitions", none)?.kind,
+    ).toBe("org-write");
+    expect(
+      classifyRequest("POST", "api/method/frappe.model.workflow.apply_workflow", none)?.kind,
+    ).toBe("org-write");
+    expect(classifyRequest("POST", "api/method/frappe.desk.form.assign_to.add", none)?.kind).toBe(
+      "org-write",
+    );
     expect(
       classifyRequest("POST", "api/method/erpnext.accounts.party.get_party_details", none)?.kind,
     ).toBe("org-write");
+    expect(isErpNextRequest("api/method/erpnext.accounts.party.get_party_details")).toBe(true);
     expect(
-      isErpNextRequest("api/method/erpnext.accounts.party.get_party_details"),
-    ).toBe(true);
+      classifyRequest("GET", "api/method/erpnext.accounts.party.get_party_details", none),
+    ).toBeNull();
   });
 
   it("routes CRM entities to CRM Backend (not ERP Backend)", () => {
@@ -1027,20 +1045,62 @@ describe("validateMethodBody", () => {
       ).toBe(false);
 
       // email.make: forwards sanitized attachments and sender
-      const emailRes = validateMethodBody("api/method/frappe.core.doctype.communication.email.make", {
-        doctype: "Sales Order",
-        name: "SO-0001",
-        recipients: "a@example.com, b@example.com",
-        sender: "noreply@example.com",
-        subject: "Sales Order SO-0001 assigned to you",
-        content: "<p>Assigned</p>",
-        attachments: ["FILE-001", "../bad"],
-      });
+      const emailRes = validateMethodBody(
+        "api/method/frappe.core.doctype.communication.email.make",
+        {
+          doctype: "Sales Order",
+          name: "SO-0001",
+          recipients: "a@example.com, b@example.com",
+          sender: "noreply@example.com",
+          subject: "Sales Order SO-0001 assigned to you",
+          content: "<p>Assigned</p>",
+          attachments: ["FILE-001", "../bad"],
+        },
+      );
       expect(emailRes.ok).toBe(true);
       if (emailRes.ok) {
         expect(emailRes.body["sender"]).toBe("noreply@example.com");
         expect(emailRes.body["attachments"]).toEqual(["FILE-001"]);
       }
+
+      const dashboardResult = validateMethodBody("api/method/crm.api.dashboard.get_dashboard", {
+        from_date: "2026-12-01",
+        to_date: "2026-12-16",
+        user: null,
+        ignored: "must not pass",
+      });
+      expect(dashboardResult.ok).toBe(true);
+      if (dashboardResult.ok) {
+        expect(dashboardResult.body).toEqual({
+          from_date: "2026-12-01",
+          to_date: "2026-12-16",
+          user: null,
+        });
+      }
+      expect(
+        validateMethodBody("api/method/crm.api.dashboard.get_dashboard", {
+          from_date: "2026-02-31",
+          to_date: "2026-12-16",
+        }).ok,
+      ).toBe(false);
+      const usersResult = validateMethodBody("api/method/crm.api.session.get_users", {
+        include_all: 1,
+        ignored: "must not pass",
+      });
+      expect(usersResult.ok).toBe(true);
+      if (usersResult.ok) expect(usersResult.body).toEqual({ include_all: 1 });
+      expect(
+        validateMethodBody("api/method/crm.api.activities.get_activities", {
+          doctype: "CRM Deal",
+          name: "CRM-DEAL-001",
+        }).ok,
+      ).toBe(true);
+      expect(
+        validateMethodBody("api/method/crm.api.activities.get_activities", {
+          doctype: "User",
+          name: "Administrator",
+        }).ok,
+      ).toBe(false);
     });
   });
 

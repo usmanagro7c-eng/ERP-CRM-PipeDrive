@@ -411,12 +411,13 @@ async function login(request: Request): Promise<Response> {
   const response = jsonResponse(
     { user: userId, name: fullName, roles, isSystemUser, isDedicatedSystem },
     200,
-    {
-      "Set-Cookie": buildSessionCookie(token, {
-        maxAge: SESSION_TTL_SECONDS,
-        secure: isSecureRequest(request),
-      }),
-    },
+  );
+  response.headers.append(
+    "Set-Cookie",
+    buildSessionCookie(token, {
+      maxAge: SESSION_TTL_SECONDS,
+      secure: isSecureRequest(request),
+    }),
   );
   response.headers.append("Set-Cookie", clearPending2FACookie(isSecureRequest(request)));
   return response;

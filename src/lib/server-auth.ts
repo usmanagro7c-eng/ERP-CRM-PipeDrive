@@ -1,4 +1,12 @@
-import { SESSION_COOKIE, parseCookies, verifySession, type SessionPayload } from "@/lib/session";
+import { ensureCloudflareEnv } from "@/lib/cloudflare-bindings";
+import {
+  HOST_SESSION_COOKIE,
+  SESSION_COOKIE,
+  isSessionActive,
+  parseCookies,
+  verifySession,
+  type SessionPayload,
+} from "@/lib/session";
 
 /** Server-only configuration. Read inside handlers: on the deployed worker env is injected per request. */
 export function readEnv(name: string): string | undefined {
@@ -77,9 +85,7 @@ export function isSystemUserRoles(roles: string[] = []): boolean {
 /** Check if user is strictly a system user (no sales roles, excluding Administrator). */
 export function isDedicatedSystemUser(roles: string[] = []): boolean {
   const normalized = roles.map((r) => r.trim().toLowerCase());
-  const isSys =
-    normalized.includes("system manager") ||
-    normalized.includes("system user");
+  const isSys = normalized.includes("system manager") || normalized.includes("system user");
   if (!isSys) return false;
   // If user is Administrator or has sales roles, they retain full CRM access
   if (normalized.includes("administrator")) return false;
@@ -101,6 +107,10 @@ export function jsonResponse(body: unknown, status = 200, headers?: HeadersInit)
 export async function getSession(request: Request): Promise<SessionPayload | null> {
   const secret = sessionSecret();
   if (!secret) return null;
-  const token = parseCookies(request.headers.get("cookie"))[SESSION_COOKIE];
-  return verifySession(token, secret);
+  const cookies = parseCookies(request.headers.get("cookie"));
+  const token = cookies[HOST_SESSION_COOKIE] ?? cookies[SESSION_COOKIE];
+  await ensureCloudflareEnv();
+  const session = await verifySession(token, secret);
+  if (!session) return null;
+  return (await isSessionActive(session)) ? session : null;
 }

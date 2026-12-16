@@ -1,4 +1,5 @@
 import DOMPurify from "dompurify";
+import sanitizeHtmlServer from "sanitize-html";
 
 /**
  * Safely sanitizes HTML content to prevent XSS attacks.
@@ -7,14 +8,44 @@ import DOMPurify from "dompurify";
 export function sanitizeHtml(dirty: string | null | undefined): string {
   if (!dirty) return "";
   if (typeof window === "undefined") {
-    return dirty
-      .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
-      .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, "")
-      .replace(/<svg\b[^<]*(?:(?!<\/svg>)<[^<]*)*<\/svg>/gi, "")
-      .replace(/<(?:object|embed)\b[^>]*>/gi, "")
-      .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-      .replace(/(?:javascript|vbscript):[^"'\s>]*/gi, "")
-      .replace(/data:text\/html[^"'\s>]*/gi, "");
+    return sanitizeHtmlServer(dirty, {
+      allowedTags: [
+        "a",
+        "b",
+        "blockquote",
+        "br",
+        "div",
+        "em",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "hr",
+        "i",
+        "li",
+        "ol",
+        "p",
+        "pre",
+        "span",
+        "strong",
+        "table",
+        "tbody",
+        "td",
+        "th",
+        "thead",
+        "tr",
+        "u",
+        "ul",
+      ],
+      allowedAttributes: {
+        a: ["href", "name", "target", "rel"],
+        "*": ["title"],
+      },
+      allowedSchemes: ["http", "https", "mailto", "tel"],
+      transformTags: {
+        a: sanitizeHtmlServer.simpleTransform("a", { rel: "noopener noreferrer" }, true),
+      },
+    });
   }
   return DOMPurify.sanitize(dirty, {
     ADD_ATTR: ["target"],

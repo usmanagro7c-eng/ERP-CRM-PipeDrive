@@ -32,6 +32,7 @@ import { Route as AppLeadsLeadIdRouteImport } from './routes/_app.leads_.$leadId
 import { Route as AppOrganizationsIndexRouteImport } from './routes/_app.organizations.index'
 import { Route as AppOrganizationsOrgIdRouteImport } from './routes/_app.organizations.$orgId'
 import { Route as AppQuotationsQuotationIdRouteImport } from './routes/_app.quotations_.$quotationId'
+import { Route as ApiAuth2faRouteImport } from './routes/api/auth/2fa'
 import { Route as ApiAuthLoginRouteImport } from './routes/api/auth/login'
 import { Route as ApiAuthLogoutRouteImport } from './routes/api/auth/logout'
 import { Route as ApiAuthMeRouteImport } from './routes/api/auth/me'
@@ -153,6 +154,11 @@ const AppQuotationsQuotationIdRoute =
     path: '/quotations/$quotationId',
     getParentRoute: () => AppRoute,
   } as any)
+const ApiAuth2faRoute = ApiAuth2faRouteImport.update({
+  id: '/api/auth/2fa',
+  path: '/api/auth/2fa',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAuthLoginRoute = ApiAuthLoginRouteImport.update({
   id: '/api/auth/login',
   path: '/api/auth/login',
@@ -201,6 +207,7 @@ export interface FileRoutesByFullPath {
   '/leads/$leadId': typeof AppLeadsLeadIdRoute
   '/organizations/$orgId': typeof AppOrganizationsOrgIdRoute
   '/quotations/$quotationId': typeof AppQuotationsQuotationIdRoute
+  '/api/auth/2fa': typeof ApiAuth2faRoute
   '/api/auth/login': typeof ApiAuthLoginRoute
   '/api/auth/logout': typeof ApiAuthLogoutRoute
   '/api/auth/me': typeof ApiAuthMeRoute
@@ -230,6 +237,7 @@ export interface FileRoutesByTo {
   '/leads/$leadId': typeof AppLeadsLeadIdRoute
   '/organizations/$orgId': typeof AppOrganizationsOrgIdRoute
   '/quotations/$quotationId': typeof AppQuotationsQuotationIdRoute
+  '/api/auth/2fa': typeof ApiAuth2faRoute
   '/api/auth/login': typeof ApiAuthLoginRoute
   '/api/auth/logout': typeof ApiAuthLogoutRoute
   '/api/auth/me': typeof ApiAuthMeRoute
@@ -261,6 +269,7 @@ export interface FileRoutesById {
   '/_app/leads_/$leadId': typeof AppLeadsLeadIdRoute
   '/_app/organizations/$orgId': typeof AppOrganizationsOrgIdRoute
   '/_app/quotations_/$quotationId': typeof AppQuotationsQuotationIdRoute
+  '/api/auth/2fa': typeof ApiAuth2faRoute
   '/api/auth/login': typeof ApiAuthLoginRoute
   '/api/auth/logout': typeof ApiAuthLogoutRoute
   '/api/auth/me': typeof ApiAuthMeRoute
@@ -292,6 +301,7 @@ export interface FileRouteTypes {
     | '/leads/$leadId'
     | '/organizations/$orgId'
     | '/quotations/$quotationId'
+    | '/api/auth/2fa'
     | '/api/auth/login'
     | '/api/auth/logout'
     | '/api/auth/me'
@@ -321,6 +331,7 @@ export interface FileRouteTypes {
     | '/leads/$leadId'
     | '/organizations/$orgId'
     | '/quotations/$quotationId'
+    | '/api/auth/2fa'
     | '/api/auth/login'
     | '/api/auth/logout'
     | '/api/auth/me'
@@ -351,6 +362,7 @@ export interface FileRouteTypes {
     | '/_app/leads_/$leadId'
     | '/_app/organizations/$orgId'
     | '/_app/quotations_/$quotationId'
+    | '/api/auth/2fa'
     | '/api/auth/login'
     | '/api/auth/logout'
     | '/api/auth/me'
@@ -364,6 +376,7 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   LoginRoute: typeof LoginRoute
   FilesSplatRoute: typeof FilesSplatRoute
+  ApiAuth2faRoute: typeof ApiAuth2faRoute
   ApiAuthLoginRoute: typeof ApiAuthLoginRoute
   ApiAuthLogoutRoute: typeof ApiAuthLogoutRoute
   ApiAuthMeRoute: typeof ApiAuthMeRoute
@@ -534,6 +547,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppQuotationsQuotationIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/api/auth/2fa': {
+      id: '/api/auth/2fa'
+      path: '/api/auth/2fa'
+      fullPath: '/api/auth/2fa'
+      preLoaderRoute: typeof ApiAuth2faRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/auth/login': {
       id: '/api/auth/login'
       path: '/api/auth/login'
@@ -623,6 +643,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   LoginRoute: LoginRoute,
   FilesSplatRoute: FilesSplatRoute,
+  ApiAuth2faRoute: ApiAuth2faRoute,
   ApiAuthLoginRoute: ApiAuthLoginRoute,
   ApiAuthLogoutRoute: ApiAuthLogoutRoute,
   ApiAuthMeRoute: ApiAuthMeRoute,

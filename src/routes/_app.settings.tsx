@@ -24,6 +24,8 @@ import {
   Network,
   GitBranch,
   Eye,
+  KeyRound,
+  ShieldCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -95,7 +97,9 @@ function SettingsSection({
                 />
               </div>
               {description ? (
-                <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5 leading-relaxed">{description}</p>
+                <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5 leading-relaxed">
+                  {description}
+                </p>
               ) : null}
             </button>
           </CollapsibleTrigger>
@@ -125,7 +129,9 @@ function SettingsPage() {
   const [activeTab, setActiveTab] = useState<"appearance" | "notifications" | "account">(
     "notifications",
   );
-  const [adminNotificationView, setAdminNotificationView] = useState<"personal" | "system">("personal");
+  const [adminNotificationView, setAdminNotificationView] = useState<"personal" | "system">(
+    "personal",
+  );
 
   const [currentTheme, setCurrentTheme] = useState<Theme>("light");
   const [compactMode, setCompactMode] = useState(false);
@@ -282,6 +288,63 @@ function SettingsPage() {
     await navigate({ to: "/login" });
   };
 
+  const {
+    data: twoFAStatus,
+    isLoading: isLoading2FA,
+    error: twoFAError,
+    refetch: refetch2FA,
+  } = useQuery({
+    queryKey: ["auth-2fa-status"],
+    queryFn: async () => {
+      const res = await fetch("/api/auth/2fa", { credentials: "same-origin" });
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok) throw new Error(String(data["error"] || "Failed to load 2FA status"));
+      return data as {
+        supported?: boolean;
+        user?: string;
+        isSystemUser?: boolean;
+        systemReadable?: boolean;
+        reason?: string;
+        system?: {
+          enabled: boolean;
+          method: string;
+          otpIssuer: string;
+          bypassRestrictedIp: boolean;
+        } | null;
+      };
+    },
+    staleTime: 30_000,
+  });
+
+  const reset2FAMutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/auth/2fa", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reset_otp_secret" }),
+      });
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok) throw new Error(String(data["error"] || "Failed to reset OTP secret"));
+      return data;
+    },
+    onSuccess: () => {
+      toast.success("OTP secret reset. You will need to set up 2FA again on next ERP login.");
+      void refetch2FA();
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof Error ? err.message : "Failed to reset OTP secret");
+    },
+  });
+
+  const handleReset2FA = () => {
+    const ok = window.confirm(
+      "Reset your ERP 2FA OTP secret? You will need to register your authenticator again on next login.",
+    );
+    if (!ok) return;
+    reset2FAMutation.mutate();
+  };
+
   // Distinct actors available for preview
   const previewActorOptions = useMemo(() => {
     const list: Array<{ label: string; email: string }> = [];
@@ -306,7 +369,10 @@ function SettingsPage() {
     return list;
   }, [serverData?.tree, crmUsers]);
   const userName = session?.name || session?.user || "User";
-  const userEmail = session?.user || (session as Record<string, unknown> | undefined)?.["email"] as string || "admin";
+  const userEmail =
+    session?.user ||
+    ((session as Record<string, unknown> | undefined)?.["email"] as string) ||
+    "admin";
 
   return (
     <div className="flex flex-col h-full overflow-y-auto bg-background">
@@ -318,7 +384,9 @@ function SettingsPage() {
               <SettingsIcon className="size-4.5" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-foreground">Settings</h1>
+              <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-foreground">
+                Settings
+              </h1>
               <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5 leading-relaxed">
                 Customize appearance, notifications, and account preferences.
               </p>
@@ -360,17 +428,24 @@ function SettingsPage() {
 
       {/* Main Container */}
       <div className="p-3 sm:p-8 max-w-4xl mx-auto w-full space-y-4 sm:space-y-6">
-        {isSystemUser && activeTab === "notifications" && adminNotificationView === "system" && hasChanges && (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-400">
-            <div className="flex items-center gap-2 min-w-0">
-              <AlertCircle className="size-4 shrink-0" />
-              <span className="leading-relaxed">Unsaved changes. Save to apply.</span>
+        {isSystemUser &&
+          activeTab === "notifications" &&
+          adminNotificationView === "system" &&
+          hasChanges && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-400">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle className="size-4 shrink-0" />
+                <span className="leading-relaxed">Unsaved changes. Save to apply.</span>
+              </div>
+              <Button
+                size="sm"
+                onClick={handleSave}
+                className="h-8 text-[11px] px-3 shrink-0 w-full sm:w-auto"
+              >
+                Save
+              </Button>
             </div>
-            <Button size="sm" onClick={handleSave} className="h-8 text-[11px] px-3 shrink-0 w-full sm:w-auto">
-              Save
-            </Button>
-          </div>
-        )}
+          )}
 
         {/* Navigation Tabs */}
         <Tabs
@@ -378,18 +453,25 @@ function SettingsPage() {
           onValueChange={(v) => setActiveTab(v as "notifications" | "appearance" | "account")}
           className="w-full"
         >
-          <TabsList
-            className="grid w-full sm:max-w-md h-10 sm:h-9 bg-muted/50 p-1 rounded-lg grid-cols-3"
-          >
-            <TabsTrigger value="notifications" className="text-[11px] sm:text-xs gap-1 sm:gap-1.5 cursor-pointer px-1">
+          <TabsList className="grid w-full sm:max-w-md h-10 sm:h-9 bg-muted/50 p-1 rounded-lg grid-cols-3">
+            <TabsTrigger
+              value="notifications"
+              className="text-[11px] sm:text-xs gap-1 sm:gap-1.5 cursor-pointer px-1"
+            >
               <Bell className="size-3.5 shrink-0" />
               <span className="truncate">Notifications</span>
             </TabsTrigger>
-            <TabsTrigger value="appearance" className="text-[11px] sm:text-xs gap-1 sm:gap-1.5 cursor-pointer px-1">
+            <TabsTrigger
+              value="appearance"
+              className="text-[11px] sm:text-xs gap-1 sm:gap-1.5 cursor-pointer px-1"
+            >
               <Palette className="size-3.5 shrink-0" />
               <span className="truncate">Appearance</span>
             </TabsTrigger>
-            <TabsTrigger value="account" className="text-[11px] sm:text-xs gap-1 sm:gap-1.5 cursor-pointer px-1">
+            <TabsTrigger
+              value="account"
+              className="text-[11px] sm:text-xs gap-1 sm:gap-1.5 cursor-pointer px-1"
+            >
               <User className="size-3.5 shrink-0" />
               <span className="truncate">Account</span>
             </TabsTrigger>
@@ -425,12 +507,14 @@ function SettingsPage() {
                 >
                   <Network className="size-3.5 text-primary shrink-0" />
                   <span className="truncate sm:hidden">Hierarchy (Admin)</span>
-                  <span className="truncate hidden sm:inline">System Hierarchy Dispatch (Admin)</span>
+                  <span className="truncate hidden sm:inline">
+                    System Hierarchy Dispatch (Admin)
+                  </span>
                 </button>
               </div>
             )}
 
-            {(!isSystemUser || adminNotificationView === "personal") ? (
+            {!isSystemUser || adminNotificationView === "personal" ? (
               <UserNotificationSettingsPanel userEmail={userEmail} userName={userName} />
             ) : isLoadingSettings ? (
               <div className="rounded-xl border border-border bg-card p-12 text-center shadow-2xs space-y-3">
@@ -465,15 +549,26 @@ function SettingsPage() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <Bell className="size-4 text-primary shrink-0" />
-                        <h2 className="text-sm font-semibold text-foreground">Hierarchy Email Notifications</h2>
-                        <Badge variant={formState.enabled ? "default" : "secondary"} className="text-[10px] h-4 font-normal">
+                        <h2 className="text-sm font-semibold text-foreground">
+                          Hierarchy Email Notifications
+                        </h2>
+                        <Badge
+                          variant={formState.enabled ? "default" : "secondary"}
+                          className="text-[10px] h-4 font-normal"
+                        >
                           {formState.enabled ? "Active" : "Disabled"}
                         </Badge>
                       </div>
-                      <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5">Dispatch emails to hierarchy recipients on record changes.</p>
+                      <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5">
+                        Dispatch emails to hierarchy recipients on record changes.
+                      </p>
                     </div>
                     <div className="self-end sm:self-auto shrink-0">
-                      <Switch id="master-toggle" checked={Boolean(formState.enabled)} onCheckedChange={handleToggleMaster} />
+                      <Switch
+                        id="master-toggle"
+                        checked={Boolean(formState.enabled)}
+                        onCheckedChange={handleToggleMaster}
+                      />
                     </div>
                   </div>
                 </div>
@@ -485,101 +580,108 @@ function SettingsPage() {
                   defaultOpen
                 >
                   <div className="space-y-4 pt-4">
-
-                  <RadioGroup
-                    value={formState.mode}
-                    onValueChange={(val) =>
-                      handleModeChange(val as "Direct Parent" | "All Ancestors" | "Selected Nodes")
-                    }
-                    className="grid grid-cols-1 md:grid-cols-3 gap-3"
-                  >
-                    {/* Mode 1: All Ancestors */}
-                    <label
-                      htmlFor="mode-all-ancestors"
-                      className={cn(
-                        "flex flex-col justify-between p-4 rounded-lg border cursor-pointer transition-all",
-                        formState.mode === "All Ancestors"
-                          ? "border-primary bg-primary/5 shadow-2xs"
-                          : "border-border hover:bg-muted/40",
-                      )}
+                    <RadioGroup
+                      value={formState.mode}
+                      onValueChange={(val) =>
+                        handleModeChange(
+                          val as "Direct Parent" | "All Ancestors" | "Selected Nodes",
+                        )
+                      }
+                      className="grid grid-cols-1 md:grid-cols-3 gap-3"
                     >
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-xs text-foreground flex items-center gap-1.5">
-                            <Layers className="size-3.5 text-primary" />
-                            All Ancestors
-                          </span>
-                          <RadioGroupItem value="All Ancestors" id="mode-all-ancestors" />
-                        </div>
-                        <p className="text-[11px] text-muted-foreground leading-relaxed">
-                          Alerts traverse upward through the entire hierarchy chain to all parent
-                          leaders up to root.
-                        </p>
-                      </div>
-                      <Badge
-                        variant="outline"
-                        className="text-[10px] mt-3 self-start font-normal border-primary/30 text-primary"
+                      {/* Mode 1: All Ancestors */}
+                      <label
+                        htmlFor="mode-all-ancestors"
+                        className={cn(
+                          "flex flex-col justify-between p-4 rounded-lg border cursor-pointer transition-all",
+                          formState.mode === "All Ancestors"
+                            ? "border-primary bg-primary/5 shadow-2xs"
+                            : "border-border hover:bg-muted/40",
+                        )}
                       >
-                        Default Recommendation
-                      </Badge>
-                    </label>
-
-                    {/* Mode 2: Direct Parent */}
-                    <label
-                      htmlFor="mode-direct-parent"
-                      className={cn(
-                        "flex flex-col justify-between p-4 rounded-lg border cursor-pointer transition-all",
-                        formState.mode === "Direct Parent"
-                          ? "border-primary bg-primary/5 shadow-2xs"
-                          : "border-border hover:bg-muted/40",
-                      )}
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-xs text-foreground flex items-center gap-1.5">
-                            <GitBranch className="size-3.5 text-primary" />
-                            Direct Parent Only
-                          </span>
-                          <RadioGroupItem value="Direct Parent" id="mode-direct-parent" />
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                              <Layers className="size-3.5 text-primary" />
+                              All Ancestors
+                            </span>
+                            <RadioGroupItem value="All Ancestors" id="mode-all-ancestors" />
+                          </div>
+                          <p className="text-[11px] text-muted-foreground leading-relaxed">
+                            Alerts traverse upward through the entire hierarchy chain to all parent
+                            leaders up to root.
+                          </p>
                         </div>
-                        <p className="text-[11px] text-muted-foreground leading-relaxed">
-                          Alerts go strictly to the immediate manager / parent node of whoever
-                          modified the record.
-                        </p>
-                      </div>
-                      <Badge variant="outline" className="text-[10px] mt-3 self-start font-normal">
-                        Single Step
-                      </Badge>
-                    </label>
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] mt-3 self-start font-normal border-primary/30 text-primary"
+                        >
+                          Default Recommendation
+                        </Badge>
+                      </label>
 
-                    {/* Mode 3: Selected Nodes */}
-                    <label
-                      htmlFor="mode-selected-nodes"
-                      className={cn(
-                        "flex flex-col justify-between p-4 rounded-lg border cursor-pointer transition-all",
-                        formState.mode === "Selected Nodes"
-                          ? "border-primary bg-primary/5 shadow-2xs"
-                          : "border-border hover:bg-muted/40",
-                      )}
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-xs text-foreground flex items-center gap-1.5">
-                            <Users className="size-3.5 text-primary" />
-                            Selected Nodes
-                          </span>
-                          <RadioGroupItem value="Selected Nodes" id="mode-selected-nodes" />
+                      {/* Mode 2: Direct Parent */}
+                      <label
+                        htmlFor="mode-direct-parent"
+                        className={cn(
+                          "flex flex-col justify-between p-4 rounded-lg border cursor-pointer transition-all",
+                          formState.mode === "Direct Parent"
+                            ? "border-primary bg-primary/5 shadow-2xs"
+                            : "border-border hover:bg-muted/40",
+                        )}
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                              <GitBranch className="size-3.5 text-primary" />
+                              Direct Parent Only
+                            </span>
+                            <RadioGroupItem value="Direct Parent" id="mode-direct-parent" />
+                          </div>
+                          <p className="text-[11px] text-muted-foreground leading-relaxed">
+                            Alerts go strictly to the immediate manager / parent node of whoever
+                            modified the record.
+                          </p>
                         </div>
-                        <p className="text-[11px] text-muted-foreground leading-relaxed">
-                          Alerts go only to explicitly ticked hierarchy nodes, regardless of who
-                          modified the record.
-                        </p>
-                      </div>
-                      <Badge variant="outline" className="text-[10px] mt-3 self-start font-normal">
-                        Custom Team
-                      </Badge>
-                    </label>
-                  </RadioGroup>
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] mt-3 self-start font-normal"
+                        >
+                          Single Step
+                        </Badge>
+                      </label>
+
+                      {/* Mode 3: Selected Nodes */}
+                      <label
+                        htmlFor="mode-selected-nodes"
+                        className={cn(
+                          "flex flex-col justify-between p-4 rounded-lg border cursor-pointer transition-all",
+                          formState.mode === "Selected Nodes"
+                            ? "border-primary bg-primary/5 shadow-2xs"
+                            : "border-border hover:bg-muted/40",
+                        )}
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                              <Users className="size-3.5 text-primary" />
+                              Selected Nodes
+                            </span>
+                            <RadioGroupItem value="Selected Nodes" id="mode-selected-nodes" />
+                          </div>
+                          <p className="text-[11px] text-muted-foreground leading-relaxed">
+                            Alerts go only to explicitly ticked hierarchy nodes, regardless of who
+                            modified the record.
+                          </p>
+                        </div>
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] mt-3 self-start font-normal"
+                        >
+                          Custom Team
+                        </Badge>
+                      </label>
+                    </RadioGroup>
                   </div>
                 </SettingsSection>
 
@@ -612,60 +714,73 @@ function SettingsPage() {
                   <div className="space-y-4 pt-4">
                     {formState.mode !== "Selected Nodes" && (
                       <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2">
-                        <Label htmlFor="preview-actor" className="text-xs text-muted-foreground shrink-0">Simulate Actor:</Label>
-                        <Select value={effectivePreviewActor} onValueChange={(val) => setPreviewActor(val)}>
-                          <SelectTrigger id="preview-actor" className="h-9 sm:h-8 text-xs w-full sm:w-auto sm:min-w-[220px]">
+                        <Label
+                          htmlFor="preview-actor"
+                          className="text-xs text-muted-foreground shrink-0"
+                        >
+                          Simulate Actor:
+                        </Label>
+                        <Select
+                          value={effectivePreviewActor}
+                          onValueChange={(val) => setPreviewActor(val)}
+                        >
+                          <SelectTrigger
+                            id="preview-actor"
+                            className="h-9 sm:h-8 text-xs w-full sm:w-auto sm:min-w-[220px]"
+                          >
                             <SelectValue placeholder="Select user..." />
                           </SelectTrigger>
                           <SelectContent className="text-xs max-h-60">
                             {previewActorOptions.map((opt) => (
-                              <SelectItem key={opt.email} value={opt.email}>{opt.label}</SelectItem>
+                              <SelectItem key={opt.email} value={opt.email}>
+                                {opt.label}
+                              </SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
                       </div>
                     )}
 
-                  <div className="p-4 rounded-lg border border-border/60 bg-muted/20 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                        <Mail className="size-3.5 text-primary" />
-                        Resolved Target Recipients
-                        {isFetchingPreview && (
-                          <Loader2 className="size-3 animate-spin text-muted-foreground ml-1" />
-                        )}
-                      </span>
-                      <Badge variant="outline" className="text-[11px] h-5">
-                        {previewData?.count ?? 0} recipient{previewData?.count === 1 ? "" : "s"}
-                      </Badge>
-                    </div>
+                    <div className="p-4 rounded-lg border border-border/60 bg-muted/20 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                          <Mail className="size-3.5 text-primary" />
+                          Resolved Target Recipients
+                          {isFetchingPreview && (
+                            <Loader2 className="size-3 animate-spin text-muted-foreground ml-1" />
+                          )}
+                        </span>
+                        <Badge variant="outline" className="text-[11px] h-5">
+                          {previewData?.count ?? 0} recipient{previewData?.count === 1 ? "" : "s"}
+                        </Badge>
+                      </div>
 
-                    {isLoadingPreview ? (
-                      <div className="flex items-center gap-2 py-3 text-xs text-muted-foreground">
-                        <Loader2 className="size-3.5 animate-spin" />
-                        <span>Resolving hierarchy nodes...</span>
-                      </div>
-                    ) : (previewData?.recipients?.length ?? 0) === 0 ? (
-                      <p className="text-xs text-muted-foreground italic py-2">
-                        {formState.mode === "Selected Nodes"
-                          ? "No nodes selected. Tick nodes in the hierarchy tree above to receive emails."
-                          : "No parent leader recipients resolved for this actor. Check if the actor is mapped in CRM Sales Hierarchy."}
-                      </p>
-                    ) : (
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        {previewData?.recipients.map((email) => (
-                          <Badge
-                            key={email}
-                            variant="secondary"
-                            className="text-xs px-2.5 py-1 bg-background border border-border/70 text-foreground font-mono flex items-center gap-1.5"
-                          >
-                            <Mail className="size-3 text-muted-foreground" />
-                            <span>{email}</span>
-                          </Badge>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                      {isLoadingPreview ? (
+                        <div className="flex items-center gap-2 py-3 text-xs text-muted-foreground">
+                          <Loader2 className="size-3.5 animate-spin" />
+                          <span>Resolving hierarchy nodes...</span>
+                        </div>
+                      ) : (previewData?.recipients?.length ?? 0) === 0 ? (
+                        <p className="text-xs text-muted-foreground italic py-2">
+                          {formState.mode === "Selected Nodes"
+                            ? "No nodes selected. Tick nodes in the hierarchy tree above to receive emails."
+                            : "No parent leader recipients resolved for this actor. Check if the actor is mapped in CRM Sales Hierarchy."}
+                        </p>
+                      ) : (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {previewData?.recipients.map((email) => (
+                            <Badge
+                              key={email}
+                              variant="secondary"
+                              className="text-xs px-2.5 py-1 bg-background border border-border/70 text-foreground font-mono flex items-center gap-1.5"
+                            >
+                              <Mail className="size-3 text-muted-foreground" />
+                              <span>{email}</span>
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </SettingsSection>
               </>
@@ -775,24 +890,51 @@ function SettingsPage() {
               </div>
             </div>
 
-            <SettingsSection title="Display Preferences" description="Adjust density and visual feedback." icon={<Layers className="size-4" />} defaultOpen={false}>
+            <SettingsSection
+              title="Display Preferences"
+              description="Adjust density and visual feedback."
+              icon={<Layers className="size-4" />}
+              defaultOpen={false}
+            >
               <div className="space-y-3 pt-4">
                 <div className="flex items-center justify-between gap-4 p-3 rounded-lg border border-border/60">
                   <div className="space-y-0.5">
-                    <Label htmlFor="compact-mode-toggle" className="text-xs font-semibold cursor-pointer">Compact Table Density</Label>
-                    <p className="text-[11px] text-muted-foreground">Show more rows per screen in tables.</p>
+                    <Label
+                      htmlFor="compact-mode-toggle"
+                      className="text-xs font-semibold cursor-pointer"
+                    >
+                      Compact Table Density
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      Show more rows per screen in tables.
+                    </p>
                   </div>
-                  <Checkbox id="compact-mode-toggle" checked={compactMode} onCheckedChange={(c) => handleToggleCompact(Boolean(c))} className="size-5" />
+                  <Checkbox
+                    id="compact-mode-toggle"
+                    checked={compactMode}
+                    onCheckedChange={(c) => handleToggleCompact(Boolean(c))}
+                    className="size-5"
+                  />
                 </div>
                 <div className="flex items-center justify-between gap-4 p-3 rounded-lg border border-border/60">
                   <div className="space-y-0.5">
-                    <Label htmlFor="anim-toggle" className="text-xs font-semibold cursor-pointer flex items-center gap-1.5">
+                    <Label
+                      htmlFor="anim-toggle"
+                      className="text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+                    >
                       <Sparkles className="size-3 text-amber-500" />
                       <span>Confetti & Animations</span>
                     </Label>
-                    <p className="text-[11px] text-muted-foreground">Celebrate won deals with animations.</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Celebrate won deals with animations.
+                    </p>
                   </div>
-                  <Checkbox id="anim-toggle" checked={animationsEnabled} onCheckedChange={(c) => handleToggleAnimations(Boolean(c))} className="size-5" />
+                  <Checkbox
+                    id="anim-toggle"
+                    checked={animationsEnabled}
+                    onCheckedChange={(c) => handleToggleAnimations(Boolean(c))}
+                    className="size-5"
+                  />
                 </div>
               </div>
             </SettingsSection>
@@ -800,7 +942,12 @@ function SettingsPage() {
 
           {/* TAB 3: ACCOUNT & WORKSPACE */}
           <TabsContent value="account" className="space-y-3 sm:space-y-4 mt-4">
-            <SettingsSection title="Account Profile" description="Your active session and user credentials." icon={<User className="size-4" />} defaultOpen>
+            <SettingsSection
+              title="Account Profile"
+              description="Your active session and user credentials."
+              icon={<User className="size-4" />}
+              defaultOpen
+            >
               <div className="pt-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl border border-border/60 bg-muted/20">
                   <div className="flex items-center gap-3 min-w-0">
@@ -811,18 +958,144 @@ function SettingsPage() {
                       <div className="text-sm font-bold text-foreground truncate">{userName}</div>
                       <div className="text-xs text-muted-foreground truncate">{userEmail}</div>
                       <div className="flex items-center gap-2 mt-1">
-                        <Badge variant="outline" className="text-[10px] h-4 text-emerald-500 border-emerald-500/20 bg-emerald-500/10">Active Session</Badge>
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] h-4 text-emerald-500 border-emerald-500/20 bg-emerald-500/10"
+                        >
+                          Active Session
+                        </Badge>
                         <Badge variant="secondary" className="text-[10px] h-4">
-                          {session?.isDedicatedSystem ? "System Manager" : session?.isSystemUser ? "System / Sales Access" : "Sales User"}
+                          {session?.isDedicatedSystem
+                            ? "System Manager"
+                            : session?.isSystemUser
+                              ? "System / Sales Access"
+                              : "Sales User"}
                         </Badge>
                       </div>
                     </div>
                   </div>
-                  <Button variant="outline" size="sm" onClick={handleSignOut} className="h-9 sm:h-8 text-xs gap-1.5 text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer w-full sm:w-auto">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleSignOut}
+                    className="h-9 sm:h-8 text-xs gap-1.5 text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer w-full sm:w-auto"
+                  >
                     <LogOut className="size-3.5" />
                     <span>Sign Out</span>
                   </Button>
                 </div>
+              </div>
+            </SettingsSection>
+
+            <SettingsSection
+              title="Security / Two-Factor Authentication"
+              description="ERP-backed 2FA status for your account."
+              icon={<KeyRound className="size-4" />}
+              defaultOpen={false}
+            >
+              <div className="space-y-4 pt-4">
+                {isLoading2FA ? (
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <Loader2 className="size-3.5 animate-spin" />
+                    <span>Loading 2FA status...</span>
+                  </div>
+                ) : twoFAError ? (
+                  <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive space-y-2">
+                    <p>
+                      {twoFAError instanceof Error
+                        ? twoFAError.message
+                        : "Failed to load 2FA status."}
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-[11px]"
+                      onClick={() => refetch2FA()}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="rounded-lg border border-border/60 bg-muted/10 p-3.5 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-foreground">
+                            ERP 2FA Status
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              "text-[10px] h-4",
+                              twoFAStatus?.system?.enabled
+                                ? "text-emerald-600 border-emerald-500/20 bg-emerald-500/10"
+                                : "text-muted-foreground",
+                            )}
+                          >
+                            {twoFAStatus?.system?.enabled
+                              ? "Enabled"
+                              : twoFAStatus?.systemReadable
+                                ? "Disabled"
+                                : "Unknown"}
+                          </Badge>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">
+                          {twoFAStatus?.systemReadable
+                            ? `Method: ${twoFAStatus?.system?.method || "OTP App"}${twoFAStatus?.system?.otpIssuer ? ` • Issuer: ${twoFAStatus.system.otpIssuer}` : ""}`
+                            : twoFAStatus?.reason ||
+                              "System settings are not readable for this user. 2FA is managed by ERP."}
+                        </p>
+                      </div>
+
+                      <div className="rounded-lg border border-border/60 bg-muted/10 p-3.5 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-foreground">
+                            Your Account
+                          </span>
+                          <Badge variant="outline" className="text-[10px] h-4">
+                            {session?.user || "User"}
+                          </Badge>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">
+                          OTP secret is per-user. Reset only affects this account (or the selected
+                          ERP user).
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-border/60 p-3.5">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                          <ShieldCheck className="size-3.5 text-primary" />
+                          <span>Reset OTP Secret</span>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">
+                          Use this if your authenticator app was lost. You will need to re-register
+                          on next login.
+                        </p>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleReset2FA}
+                        disabled={reset2FAMutation.isPending}
+                        className="h-9 sm:h-8 text-xs gap-1.5 w-full sm:w-auto"
+                      >
+                        {reset2FAMutation.isPending ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <RotateCcw className="size-3.5" />
+                        )}
+                        <span>Reset OTP Secret</span>
+                      </Button>
+                    </div>
+
+                    <p className="text-[11px] text-muted-foreground">
+                      2FA is enforced by ERP/Frappe backend settings. This app supports OTP
+                      verification during login and uses ERP APIs for reset.
+                    </p>
+                  </>
+                )}
               </div>
             </SettingsSection>
 
@@ -835,13 +1108,20 @@ function SettingsPage() {
               <div className="space-y-4 pt-4">
                 <div className="rounded-lg border border-border/60 bg-muted/10 p-3.5 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="outline" className="text-[10px] h-5">Record access: Frappe permissions</Badge>
-                    <Badge variant="outline" className="text-[10px] h-5">Assignments: record owner / assignee</Badge>
-                    <Badge variant="outline" className="text-[10px] h-5">Notifications: hierarchy rules</Badge>
+                    <Badge variant="outline" className="text-[10px] h-5">
+                      Record access: Frappe permissions
+                    </Badge>
+                    <Badge variant="outline" className="text-[10px] h-5">
+                      Assignments: record owner / assignee
+                    </Badge>
+                    <Badge variant="outline" className="text-[10px] h-5">
+                      Notifications: hierarchy rules
+                    </Badge>
                   </div>
                   <p className="text-[11px] text-muted-foreground leading-relaxed">
-                    Deal/contact/task visibility and editing follow your Frappe/ERPNext role permissions.
-                    Use assignees for day-to-day ownership, and use the Notifications tab to control who gets alerted.
+                    Deal/contact/task visibility and editing follow your Frappe/ERPNext role
+                    permissions. Use assignees for day-to-day ownership, and use the Notifications
+                    tab to control who gets alerted.
                   </p>
                   {!isSystemUser && (
                     <p className="text-[11px] text-amber-700 dark:text-amber-400">
@@ -852,8 +1132,12 @@ function SettingsPage() {
 
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <Label className="text-xs font-semibold text-foreground">Team members (for assignment)</Label>
-                    <Badge variant="secondary" className="text-[10px] h-5">{crmUsers.length}</Badge>
+                    <Label className="text-xs font-semibold text-foreground">
+                      Team members (for assignment)
+                    </Label>
+                    <Badge variant="secondary" className="text-[10px] h-5">
+                      {crmUsers.length}
+                    </Badge>
                   </div>
                   <div className="max-h-56 overflow-auto rounded-lg border border-border/60 divide-y divide-border/50 bg-background">
                     {isLoadingUsers ? (
@@ -865,43 +1149,76 @@ function SettingsPage() {
                       <div className="p-3 text-xs text-muted-foreground">No users found.</div>
                     ) : (
                       crmUsers.map((u) => {
-                        const name = String(u.full_name || u.name || "").trim() || String(u.name || "");
+                        const name =
+                          String(u.full_name || u.name || "").trim() || String(u.name || "");
                         const email = String(u.name || u.email || "").trim();
-                        const isCurrent = email.toLowerCase() === String(session?.user || "").toLowerCase();
+                        const isCurrent =
+                          email.toLowerCase() === String(session?.user || "").toLowerCase();
                         return (
-                          <div key={email || name} className="flex items-center justify-between gap-3 px-3 py-2">
+                          <div
+                            key={email || name}
+                            className="flex items-center justify-between gap-3 px-3 py-2"
+                          >
                             <div className="min-w-0">
-                              <div className="text-xs font-medium text-foreground truncate">{name}</div>
-                              <div className="text-[11px] text-muted-foreground truncate">{email}</div>
+                              <div className="text-xs font-medium text-foreground truncate">
+                                {name}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground truncate">
+                                {email}
+                              </div>
                             </div>
-                            {isCurrent && <Badge variant="outline" className="text-[10px] h-4">You</Badge>}
+                            {isCurrent && (
+                              <Badge variant="outline" className="text-[10px] h-4">
+                                You
+                              </Badge>
+                            )}
                           </div>
                         );
                       })
                     )}
                   </div>
                   <p className="text-[11px] text-muted-foreground">
-                    This list is used for assignment pickers (tasks/activities/sales orders). Actual access depends on backend permissions.
+                    This list is used for assignment pickers (tasks/activities/sales orders). Actual
+                    access depends on backend permissions.
                   </p>
                 </div>
               </div>
             </SettingsSection>
 
-            <SettingsSection title="System & Integration Status" description="Operational status of CRM and ERP integrations." icon={<Server className="size-4" />} defaultOpen={false}>
+            <SettingsSection
+              title="System & Integration Status"
+              description="Operational status of CRM and ERP integrations."
+              icon={<Server className="size-4" />}
+              defaultOpen={false}
+            >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4">
                 <div className="p-3.5 rounded-lg border border-border/60 bg-muted/10 space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-foreground">CRM Backend</span>
-                    <Badge variant="outline" className="text-[10px] h-4 text-emerald-500 border-emerald-500/20 bg-emerald-500/10">Operational</Badge>
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] h-4 text-emerald-500 border-emerald-500/20 bg-emerald-500/10"
+                    >
+                      Operational
+                    </Badge>
                   </div>
-                  <p className="text-[11px] text-muted-foreground">Deals, leads, contacts, activities, and email dispatch.</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Deals, leads, contacts, activities, and email dispatch.
+                  </p>
                 </div>
                 <div className="p-3.5 rounded-lg border border-border/60 bg-muted/10 space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-foreground">ERP Backend</span>
-                    <Badge variant="outline" className="text-[10px] h-4 text-emerald-500 border-emerald-500/20 bg-emerald-500/10">Operational</Badge>
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] h-4 text-emerald-500 border-emerald-500/20 bg-emerald-500/10"
+                    >
+                      Operational
+                    </Badge>
                   </div>
-                  <p className="text-[11px] text-muted-foreground">Quotations, sales orders, items, and company accounts.</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Quotations, sales orders, items, and company accounts.
+                  </p>
                 </div>
               </div>
             </SettingsSection>

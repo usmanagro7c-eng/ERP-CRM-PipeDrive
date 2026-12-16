@@ -8,6 +8,9 @@
 export const SESSION_COOKIE = "agrocrm_session";
 export const SESSION_TTL_SECONDS = 12 * 60 * 60;
 
+export const PENDING_2FA_COOKIE = "agrocrm_2fa_pending";
+export const PENDING_2FA_TTL_SECONDS = 5 * 60;
+
 export interface SessionPayload {
   /** Canonical Frappe user id (usually the email). */
   u: string;
@@ -22,6 +25,17 @@ export interface SessionPayload {
   /** ERP backend session id (sid) for user-scoped requests. */
   erpSid?: string;
   /** CRM backend session id (sid) for user-scoped requests. */
+  crmSid?: string;
+  /** Expiry, unix seconds. */
+  exp: number;
+}
+
+export interface Pending2FAPayload {
+  /** Frappe 2FA temporary id (server-side cached by ERP). */
+  tmpId: string;
+  /** Username/email entered by user (for UX only). */
+  usr: string;
+  /** Optional CRM sid captured during password step (best-effort). */
   crmSid?: string;
   /** Expiry, unix seconds. */
   exp: number;
@@ -67,12 +81,64 @@ export async function signSession(payload: SessionPayload, secret: string): Prom
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const aesKey = await importAesKey(secret);
   const encrypted = new Uint8Array(
-    await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, encoder.encode(JSON.stringify(payload))),
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv },
+      aesKey,
+      encoder.encode(JSON.stringify(payload)),
+    ),
   );
   const body = `${toBase64Url(iv)}.${toBase64Url(encrypted)}`;
   const hmacKey = await importHmacKey(secret, "sign");
   const signature = new Uint8Array(await crypto.subtle.sign("HMAC", hmacKey, encoder.encode(body)));
   return `${body}.${toBase64Url(signature)}`;
+}
+
+async function signEncryptedJson(
+  payload: unknown,
+  secret: string,
+  purpose: string,
+): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const aesKey = await importAesKey(`${purpose}:${secret}`);
+  const encrypted = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv },
+      aesKey,
+      encoder.encode(JSON.stringify(payload)),
+    ),
+  );
+  const body = `${toBase64Url(iv)}.${toBase64Url(encrypted)}`;
+  const hmacKey = await importHmacKey(`${purpose}:${secret}`, "sign");
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", hmacKey, encoder.encode(body)));
+  return `${body}.${toBase64Url(signature)}`;
+}
+
+async function verifyEncryptedJson(
+  token: string | undefined | null,
+  secret: string,
+  purpose: string,
+): Promise<unknown | null> {
+  if (!token) return null;
+  const [ivPart, encryptedPart, signature, extra] = token.split(".");
+  if (!ivPart || !encryptedPart || !signature || extra !== undefined) return null;
+
+  const signatureBytes = fromBase64Url(signature);
+  const iv = fromBase64Url(ivPart);
+  const encrypted = fromBase64Url(encryptedPart);
+  if (!signatureBytes || !iv || !encrypted) return null;
+
+  const body = `${ivPart}.${encryptedPart}`;
+  const hmacKey = await importHmacKey(`${purpose}:${secret}`, "verify");
+  const valid = await crypto.subtle.verify("HMAC", hmacKey, signatureBytes, encoder.encode(body));
+  if (!valid) return null;
+
+  try {
+    const aesKey = await importAesKey(`${purpose}:${secret}`);
+    const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, aesKey, encrypted);
+    return JSON.parse(new TextDecoder().decode(decrypted)) as unknown;
+  } catch {
+    return null;
+  }
 }
 
 export async function verifySession(
@@ -105,7 +171,9 @@ export async function verifySession(
       u: payload.u,
       n: typeof payload.n === "string" ? payload.n : payload.u,
       ...(Array.isArray(payload.roles) ? { roles: payload.roles.map(String) } : {}),
-      ...(payload.isSystemUser !== undefined ? { isSystemUser: Boolean(payload.isSystemUser) } : {}),
+      ...(payload.isSystemUser !== undefined
+        ? { isSystemUser: Boolean(payload.isSystemUser) }
+        : {}),
       ...(payload.isDedicatedSystem !== undefined
         ? { isDedicatedSystem: Boolean(payload.isDedicatedSystem) }
         : {}),
@@ -116,6 +184,32 @@ export async function verifySession(
   } catch {
     return null;
   }
+}
+
+export async function signPending2FA(payload: Pending2FAPayload, secret: string): Promise<string> {
+  return signEncryptedJson(payload, secret, "agrocrm.pending-2fa");
+}
+
+export async function verifyPending2FA(
+  token: string | undefined | null,
+  secret: string,
+  now: number = Math.floor(Date.now() / 1000),
+): Promise<Pending2FAPayload | null> {
+  const payload = (await verifyEncryptedJson(
+    token,
+    secret,
+    "agrocrm.pending-2fa",
+  )) as Partial<Pending2FAPayload> | null;
+  if (!payload) return null;
+  if (typeof payload.tmpId !== "string" || !payload.tmpId) return null;
+  if (typeof payload.usr !== "string" || !payload.usr) return null;
+  if (typeof payload.exp !== "number" || payload.exp <= now) return null;
+  return {
+    tmpId: payload.tmpId,
+    usr: payload.usr,
+    ...(typeof payload.crmSid === "string" && payload.crmSid ? { crmSid: payload.crmSid } : {}),
+    exp: payload.exp,
+  };
 }
 
 export function parseCookies(header: string | null): Record<string, string> {
@@ -152,6 +246,25 @@ export function buildSessionCookie(
 
 export function clearSessionCookie(secure: boolean): string {
   return buildSessionCookie("", { maxAge: 0, secure });
+}
+
+export function buildPending2FACookie(
+  value: string,
+  opts: { maxAge: number; secure: boolean },
+): string {
+  const attrs = [
+    `${PENDING_2FA_COOKIE}=${encodeURIComponent(value)}`,
+    "Path=/api/auth/login",
+    "HttpOnly",
+    "SameSite=Lax",
+    `Max-Age=${opts.maxAge}`,
+  ];
+  if (opts.secure) attrs.push("Secure");
+  return attrs.join("; ");
+}
+
+export function clearPending2FACookie(secure: boolean): string {
+  return buildPending2FACookie("", { maxAge: 0, secure });
 }
 
 /**

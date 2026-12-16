@@ -5,13 +5,20 @@
  * so browser scripts cannot read it and tampering is rejected.
  */
 
+import { getCloudflareBinding } from "@/lib/cloudflare-bindings";
+
 export const SESSION_COOKIE = "agrocrm_session";
+export const HOST_SESSION_COOKIE = "__Host-agrocrm_session";
 export const SESSION_TTL_SECONDS = 12 * 60 * 60;
 
 export const PENDING_2FA_COOKIE = "agrocrm_2fa_pending";
 export const PENDING_2FA_TTL_SECONDS = 5 * 60;
 
 export interface SessionPayload {
+  /** Random id used to revoke this specific login session. */
+  jti?: string;
+  /** Issued-at unix seconds. */
+  iat?: number;
   /** Canonical Frappe user id (usually the email). */
   u: string;
   /** Display name. */
@@ -35,8 +42,6 @@ export interface Pending2FAPayload {
   tmpId: string;
   /** Username/email entered by user (for UX only). */
   usr: string;
-  /** Password kept encrypted in short-lived pending cookie so CRM 2FA can be completed too. */
-  pwd?: string;
   /** Optional CRM sid captured during password step (best-effort). */
   crmSid?: string;
   /** Optional CRM 2FA tmp_id if CRM also requires OTP. */
@@ -172,6 +177,8 @@ export async function verifySession(
       return null;
     }
     return {
+      ...(typeof payload.jti === "string" && payload.jti ? { jti: payload.jti } : {}),
+      ...(typeof payload.iat === "number" ? { iat: payload.iat } : {}),
       u: payload.u,
       n: typeof payload.n === "string" ? payload.n : payload.u,
       ...(Array.isArray(payload.roles) ? { roles: payload.roles.map(String) } : {}),
@@ -187,6 +194,37 @@ export async function verifySession(
     };
   } catch {
     return null;
+  }
+}
+
+export interface SessionKvLike {
+  get(key: string, type?: "text"): Promise<string | null>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+  delete(key: string): Promise<void>;
+}
+
+const memoryActiveSessions = new Set<string>();
+
+export function createSessionId(): string {
+  return crypto.randomUUID();
+}
+
+export async function registerSession(payload: SessionPayload): Promise<void> {
+  if (payload.jti) memoryActiveSessions.add(payload.jti);
+}
+
+export async function isSessionActive(payload: SessionPayload): Promise<boolean> {
+  if (!payload.jti) return true;
+  const kv = getCloudflareBinding<SessionKvLike>("SESSION_KV");
+  if (!kv) return true;
+  return (await kv.get(`revoked-session:${payload.jti}`, "text")) === null;
+}
+
+export async function revokeSession(jti: string): Promise<void> {
+  memoryActiveSessions.delete(jti);
+  const kv = getCloudflareBinding<SessionKvLike>("SESSION_KV");
+  if (kv) {
+    await kv.put(`revoked-session:${jti}`, "1", { expirationTtl: SESSION_TTL_SECONDS });
   }
 }
 
@@ -211,9 +249,10 @@ export async function verifyPending2FA(
   return {
     tmpId: payload.tmpId,
     usr: payload.usr,
-    ...(typeof payload.pwd === "string" && payload.pwd ? { pwd: payload.pwd } : {}),
     ...(typeof payload.crmSid === "string" && payload.crmSid ? { crmSid: payload.crmSid } : {}),
-    ...(typeof payload.crmTmpId === "string" && payload.crmTmpId ? { crmTmpId: payload.crmTmpId } : {}),
+    ...(typeof payload.crmTmpId === "string" && payload.crmTmpId
+      ? { crmTmpId: payload.crmTmpId }
+      : {}),
     exp: payload.exp,
   };
 }
@@ -239,8 +278,9 @@ export function buildSessionCookie(
   value: string,
   opts: { maxAge: number; secure: boolean },
 ): string {
+  const name = SESSION_COOKIE;
   const attrs = [
-    `${SESSION_COOKIE}=${encodeURIComponent(value)}`,
+    `${name}=${encodeURIComponent(value)}`,
     "Path=/",
     "HttpOnly",
     "SameSite=Lax",

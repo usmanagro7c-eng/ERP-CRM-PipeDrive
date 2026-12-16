@@ -122,6 +122,13 @@ async function forward(request: Request): Promise<Response> {
   if (!classification) {
     return jsonResponse({ _proxy_error: `Blocked ${request.method} ${rawPath}` }, 403);
   }
+  if (
+    request.method === "POST" &&
+    rawPath.startsWith("api/method/") &&
+    !VALIDATED_METHODS.has(rawPath)
+  ) {
+    return jsonResponse({ _proxy_error: "Method body policy missing" }, 403);
+  }
 
   // Notification settings access control:
   // - System Users / Admins: full access to CRM Notification Settings and administrative notify RPCs.
@@ -151,7 +158,10 @@ async function forward(request: Request): Promise<Response> {
 
       if (!isAllowedRegularPath) {
         return jsonResponse(
-          { _proxy_error: "Forbidden: Administrative notification settings are restricted to System Users only." },
+          {
+            _proxy_error:
+              "Forbidden: Administrative notification settings are restricted to System Users only.",
+          },
           403,
         );
       }
@@ -366,14 +376,11 @@ async function forward(request: Request): Promise<Response> {
 
     if (classification.kind === "scoped-read") {
       search = `?${capPageLength(incoming.searchParams, MAX_REFERENCE_ROWS)}`;
-    } else if (
-      classification.kind === "org-read" &&
-      !rawPath.slice("api/resource/".length).includes("/")
-    ) {
+    } else if (classification.kind === "org-read") {
       const listDt = doctypeFromResourcePath(rawPath);
       if (listDt && READ_ONLY_RESOURCES.has(listDt)) {
         search = `?${sanitizeReadOnlyQuery(incoming.searchParams, listDt, MAX_MAIN_ROWS)}`;
-      } else {
+      } else if (!rawPath.slice("api/resource/".length).includes("/")) {
         // A list read may never ask for an unbounded page.
         search = `?${capPageLength(incoming.searchParams, MAX_MAIN_ROWS)}`;
       }
@@ -393,7 +400,15 @@ async function forward(request: Request): Promise<Response> {
     if (upstreamType) responseHeaders.set("Content-Type", upstreamType);
     responseHeaders.set("Cache-Control", "no-store");
     responseHeaders.set("Alt-Svc", "clear");
-    return new Response(await upstream.arrayBuffer(), {
+    const upstreamBody = await upstream.arrayBuffer();
+    if (!upstream.ok) {
+      const status = upstream.status >= 500 ? 502 : upstream.status;
+      return jsonResponse(
+        { _proxy_error: status === 502 ? "Upstream request failed" : "Request failed" },
+        status,
+      );
+    }
+    return new Response(upstreamBody, {
       status: upstream.status,
       headers: responseHeaders,
     });

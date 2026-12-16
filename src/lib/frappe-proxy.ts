@@ -363,7 +363,10 @@ export function classifyRequest(
     }
     if (path === "api/method/frappe.desk.form.load.getdoctype") {
       const dt = searchParams.get("doctype") ?? "";
-      return MAIN_DOCTYPES.has(dt) || READ_ONLY_RESOURCES.has(dt) || dt === "Customer" || dt === "Dynamic Link"
+      return MAIN_DOCTYPES.has(dt) ||
+        READ_ONLY_RESOURCES.has(dt) ||
+        dt === "Customer" ||
+        dt === "Dynamic Link"
         ? { kind: "meta" }
         : null;
     }
@@ -372,9 +375,6 @@ export function classifyRequest(
       return MAIN_DOCTYPES.has(dt) ? { kind: "count" } : null;
     }
     if (path === "api/method/erpnext.setup.utils.get_exchange_rate") {
-      return { kind: "org-read" };
-    }
-    if (path === "api/method/erpnext.accounts.party.get_party_details") {
       return { kind: "org-read" };
     }
     const list = ANY_RESOURCE_LIST.exec(path);
@@ -393,7 +393,8 @@ export function classifyRequest(
       path === "api/method/frappe.model.workflow.apply_workflow" ||
       path === "api/method/frappe.desk.form.assign_to.add" ||
       path === "api/method/erpnext.accounts.party.get_party_details" ||
-      path === "api/method/erpnext.accounts.doctype.payment_entry.payment_entry.get_payment_details" ||
+      path ===
+        "api/method/erpnext.accounts.doctype.payment_entry.payment_entry.get_payment_details" ||
       path === "api/method/run_doc_method" ||
       path === "api/method/frappe.handler.run_doc_method" ||
       path === "api/method/frappe.desk.form.utils.add_comment" ||
@@ -750,6 +751,9 @@ export const VALIDATED_METHODS = new Set([
   "api/method/custom_crm_sync.api.notify.send_test_notification",
   "api/method/custom_crm_sync.api.notify.send_user_test_notification",
   "api/method/custom_crm_sync.api.stats.get_activity_counts",
+  "api/method/crm.api.dashboard.get_dashboard",
+  "api/method/crm.api.session.get_users",
+  "api/method/crm.api.activities.get_activities",
 ]);
 
 export const SAFE_READ_ONLY_FIELDS: Record<string, ReadonlySet<string>> = {
@@ -1160,7 +1164,9 @@ export function validateMethodBody(path: string, body: unknown): MethodBodyResul
           party: (party as string).trim(),
           dt,
           dn: (dn as string).trim(),
-          ...(typeof body["payment_type"] === "string" ? { payment_type: body["payment_type"] } : {}),
+          ...(typeof body["payment_type"] === "string"
+            ? { payment_type: body["payment_type"] }
+            : {}),
         },
       };
     }
@@ -1453,6 +1459,46 @@ export function validateMethodBody(path: string, body: unknown): MethodBodyResul
         };
       }
       return { ok: true, body: { doctype } };
+    }
+
+    case "api/method/crm.api.dashboard.get_dashboard": {
+      const fromDate = body["from_date"];
+      const toDate = body["to_date"];
+      const user = body["user"];
+      const isIsoDate = (value: unknown): value is string => {
+        if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+        const parsed = new Date(`${value}T00:00:00.000Z`);
+        return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+      };
+      if (!isIsoDate(fromDate) || !isIsoDate(toDate)) {
+        return { ok: false, reason: "get_dashboard: invalid date range" };
+      }
+      if (user !== undefined && user !== null && !isPlausibleDocName(user)) {
+        return { ok: false, reason: "get_dashboard: invalid user" };
+      }
+      return {
+        ok: true,
+        body: { from_date: fromDate, to_date: toDate, user: user ?? null },
+      };
+    }
+
+    case "api/method/crm.api.session.get_users": {
+      return {
+        ok: true,
+        body: body["include_all"] === 1 || body["include_all"] === true ? { include_all: 1 } : {},
+      };
+    }
+
+    case "api/method/crm.api.activities.get_activities": {
+      const doctype = body["doctype"];
+      const name = body["name"];
+      if (doctype !== DEAL_DOCTYPE && doctype !== LEAD_DOCTYPE) {
+        return { ok: false, reason: "get_activities: unsupported doctype" };
+      }
+      if (!isPlausibleDocName(name)) {
+        return { ok: false, reason: "get_activities: invalid document name" };
+      }
+      return { ok: true, body: { doctype, name: (name as string).trim() } };
     }
 
     default:

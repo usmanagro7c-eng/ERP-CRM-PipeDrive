@@ -65,6 +65,52 @@ export interface LoginRateLimiter {
   reset(key: string): Promise<void>;
 }
 
+export const API_MAX_REQUESTS = 60;
+export const API_WINDOW_MS = 60 * 1000;
+
+export interface ApiRateLimiter {
+  check(key: string): Promise<{ blocked: boolean; retryAfterSeconds: number }>;
+}
+
+const memoryApiAttempts = new Map<string, AttemptState>();
+
+function memoryApiLimiter(): ApiRateLimiter {
+  return {
+    async check(key) {
+      const now = Date.now();
+      let state = memoryApiAttempts.get(key);
+      if (!state || state.expiresAt <= now) {
+        state = { count: 0, expiresAt: now + API_WINDOW_MS };
+        memoryApiAttempts.set(key, state);
+      }
+      state.count += 1;
+      if (state.count > API_MAX_REQUESTS) {
+        return {
+          blocked: true,
+          retryAfterSeconds: Math.max(1, Math.ceil((state.expiresAt - now) / 1000)),
+        };
+      }
+      return { blocked: false, retryAfterSeconds: 0 };
+    },
+  };
+}
+
+export function resolveApiRateLimiter(): ApiRateLimiter {
+  const binding = getCloudflareBinding<RateLimiterBindingLike>("API_RATE_LIMITER");
+  if (binding && typeof binding.limit === "function") {
+    return {
+      async check(key) {
+        const result = await binding.limit({ key });
+        return {
+          blocked: !result.success,
+          retryAfterSeconds: result.success ? 0 : Math.ceil(API_WINDOW_MS / 1000),
+        };
+      },
+    };
+  }
+  return memoryApiLimiter();
+}
+
 /** Key used to count the failures of one (IP, username) pair. */
 export function loginAttemptKey(ip: string, username: string): string {
   return `${ip.trim()}|${username.trim().toLowerCase()}`;
@@ -74,12 +120,16 @@ export function loginAttemptKey(ip: string, username: string): string {
 export function clientIp(request: Request): string {
   const connecting = request.headers.get("cf-connecting-ip");
   if (connecting) return connecting.trim();
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
+  if (process.env["TRUST_PROXY_HEADERS"] === "true") {
+    const forwarded = request.headers.get("x-forwarded-for");
+    if (forwarded) {
+      const first = forwarded.split(",")[0]?.trim();
+      if (first) return first;
+    }
+    const realIp = request.headers.get("x-real-ip")?.trim();
+    if (realIp) return realIp;
   }
-  return request.headers.get("x-real-ip")?.trim() || "unknown";
+  return "unknown";
 }
 
 /** In-memory counter store (per isolate). */
